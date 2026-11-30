@@ -368,6 +368,18 @@ def fallback_next_question(session: Dict[str, object], preferred_focus: str = ""
                 "focus": item["focus"],
                 "rationale": "fallback_focus_match",
             }
+    # The focus area still lacks signal but its question was already shown
+    # (e.g. answered with whitespace): ask it again instead of repeating the
+    # last bank question forever (AOCI-5 review).
+    for item in FALLBACK_QUESTION_BANK:
+        if focus and item["focus"] == focus:
+            return {
+                "id": item["id"],
+                "prompt": item["prompt"],
+                "pair": item["focus"],
+                "focus": item["focus"],
+                "rationale": "fallback_focus_reask",
+            }
     return select_next_question({}, list(asked), {})
 
 

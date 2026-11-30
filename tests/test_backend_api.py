@@ -8,12 +8,14 @@ covered by regression tests below.
 from __future__ import annotations
 
 import base64
+import copy
 from typing import Any, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
 
 import backend.main as main
+from backend import assessment_engine as ae
 from backend.affect_runtime import AffectRuntime
 from backend.routes.emotion import EmotionOut, rule_based_care
 from backend.runtime import SimpleMemoryStore
@@ -288,6 +290,110 @@ def test_assessment_full_flow_finishes_with_profile(client: TestClient) -> None:
     profile = client.post(f"/assessment/finish/{session_id}").json()["profile"]
     assert profile["assessment_ready"] is True
     assert "喜欢被安静地陪着" in profile["interaction_preferences"]
+
+
+ASSESSMENT_ANSWERS = ["喜欢被安静地陪着", "别一直追问我", "先想清楚再做决定", "压力大时会沉默", "一杯热茶就很好", "提醒我休息就行"]
+
+
+def _turn(client: TestClient, transport: str, session_id: str, answer: str) -> dict[str, Any]:
+    payload = {"session_id": session_id, "player_input": answer}
+    if transport == "json":
+        return client.post("/assessment/turn", json=payload).json()
+    return client.post("/assessment/turn", params=payload).json()
+
+
+def _complete(client: TestClient, transport: str = "json") -> tuple[str, dict[str, Any]]:
+    session_id = client.post("/assessment/start").json()["session_id"]
+    body: dict[str, Any] = {}
+    for answer in ASSESSMENT_ANSWERS:
+        body = _turn(client, transport, session_id, answer)
+    assert body["finished"] is True
+    return session_id, body
+
+
+@pytest.mark.parametrize("transport", ["json", "query"])
+@pytest.mark.parametrize("blank_at", [0, 3])
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n", "　"])
+def test_assessment_blank_answer_keeps_question_and_still_completes(
+    client: TestClient, transport: str, blank_at: int, blank: str
+) -> None:
+    """Review AOCI-5 #1: a blank answer must not lose its question."""
+    session_id = client.post("/assessment/start").json()["session_id"]
+    answers = list(ASSESSMENT_ANSWERS)
+    answers.insert(blank_at, blank)
+    body: dict[str, Any] = {}
+    asked: list[str] = []
+    for answer in answers:
+        before = copy.deepcopy(main.runtime.assessment_sessions[session_id])
+        body = _turn(client, transport, session_id, answer)
+        if answer.strip():
+            assert body["accepted"] is True
+        else:
+            assert body == {
+                "finished": False,
+                "accepted": False,
+                "reason": "empty_answer",
+                "progress": body["progress"],
+                "question": before["current_question"]["prompt"],
+                "dimension": before["current_question"]["focus"],
+            }
+            assert main.runtime.assessment_sessions[session_id] == before
+        if not body["finished"]:
+            asked.append(body["dimension"])
+    assert body["finished"] is True, asked
+    profile = client.post(f"/assessment/finish/{session_id}").json()["profile"]
+    assert profile["assessment_ready"] is True
+    for key in ("interaction_preferences", "avoid_patterns", "comfort_preferences"):
+        assert profile[key], key
+    for key in ("decision_style", "stress_response", "care_guidance"):
+        assert profile[key], key
+
+
+def test_assessment_reasks_missing_area_after_bank_is_exhausted(client: TestClient) -> None:
+    """Even if a question was shown and skipped, its area is asked again."""
+    session_id = client.post("/assessment/start").json()["session_id"]
+    session = main.runtime.assessment_sessions[session_id]
+    session["question_history"] = [{"question_id": q["id"]} for q in ae.FALLBACK_QUESTION_BANK]
+    question = ae.fallback_next_question(session)
+    assert question["focus"] == "interaction_preferences"
+    assert question["rationale"] == "fallback_focus_reask"
+
+
+@pytest.mark.parametrize("transport", ["json", "query"])
+def test_assessment_progress_stays_complete_after_finishing(client: TestClient, transport: str) -> None:
+    """Review AOCI-5 #2: turn and repeated state polls agree on 1.0."""
+    session_id = client.post("/assessment/start").json()["session_id"]
+    progress = []
+    body: dict[str, Any] = {}
+    for answer in ASSESSMENT_ANSWERS:
+        body = _turn(client, transport, session_id, answer)
+        progress.append(body["progress"])
+    assert progress == sorted(progress)
+    assert all(p < 1.0 for p in progress[:-1])
+    assert body["progress"] == 1.0
+    for _ in range(3):
+        state = client.get(f"/assessment/state/{session_id}").json()
+        assert state["progress"] == 1.0
+        assert state["finished"] is True
+
+
+@pytest.mark.parametrize("late_answer", ["late retry payload", "", "   ", ASSESSMENT_ANSWERS[-1]])
+def test_assessment_completed_session_is_read_only(client: TestClient, late_answer: str) -> None:
+    """Review AOCI-5 #3: late/duplicate/blank turns cannot rewrite the result."""
+    session_id, completed = _complete(client)
+    before = copy.deepcopy(main.runtime.assessment_sessions[session_id])
+    profile_before = client.post(f"/assessment/finish/{session_id}").json()["profile"]
+
+    for transport in ("json", "query"):
+        body = _turn(client, transport, session_id, late_answer)
+        assert body["finished"] is True
+        assert body["accepted"] is False
+        assert body["progress"] == 1.0
+        assert body["profile_preview"] == completed["profile_preview"]
+
+    assert main.runtime.assessment_sessions[session_id] == before
+    assert client.post(f"/assessment/finish/{session_id}").json()["profile"] == profile_before
+    assert client.get(f"/assessment/state/{session_id}").json()["progress"] == 1.0
 
 
 # ── memory ────────────────────────────────────────────────────────────
