@@ -41,7 +41,10 @@ Launcher 与 UE 之间的契约是 `contracts/launcher-session.schema.json`（�
 
 关键耦合与故障点（均有代码证据）：
 
-1. **两个服务启动时都会构建旧黑客松世界引擎。** `services/engine.py`（13,771 行，股市/区域/家族模拟）在 `services/app.py` 与 `backend/main.py` 导入时各实例化一份，启动时执行 `reset()`，:8000 还会每 60 秒在后台脉冲一次。UE 源码只调用居民和情绪类接口，`/world/*`、`/npc/list` 没有调用方（C++ 与 `.uasset` 中均检索不到）。旧引擎出现任何异常都会拖垮居民对话服务。
+1. **两个服务启动时都会构建旧黑客松世界引擎。** `services/engine.py`（13,771 行，股市/区域/家族模拟）在 `services/app.py` 与 `backend/main.py` 导入时各实例化一份，启动时执行 `reset()`，:8000 还会每 60 秒在后台脉冲一次。旧引擎出现任何异常都会拖垮居民对话服务。UE 侧对旧端点的引用分三层说明：
+   - **保留的公开调用入口**：`AocietyClientSubsystem` 仍实现 `RequestWorldState`（`/world/state`）、`RequestNPCList`（`/npc/list`）、`RequestWorldAction`（`/world/action`），并在 `Public/AocietyClientSubsystem.h` 中以 `BlueprintCallable` 暴露；`scripts/test-game-integration.cjs` 也断言 `/world/state` 请求代码存在。因此旧端点仍是 UE 可调用的契约，必须保留。
+   - **当前默认调用链**：`AocietyGameMode` 与 `AocietyConversationWidget` 只调用 `RequestNPCDialogue`（→ `/forest/resident_chat`）；`AocietyGameInstance::Init` 在 `bAutoStartCapture` 时调用 `Connect()`，只会启动情绪轮询（→ :8010）。除 `AocietyClientSubsystem` 自身外，`ue5_project/Source` 中没有 C++ 调用上述三个方法。
+   - **已检索的资产范围**：对仓库跟踪的 210 个 `.uasset`/`.umap` 按字节搜索这三个方法名，没有命中。这只能说明已跟踪资产中未发现直接引用，不能排除未入库资产、运行时反射调用或外部工具调用。
 2. **关怀台词使用旧角色档案。** `/emotion/care*` 从旧引擎查找 NPC，`npc_01` 解析为旧股市人物，而不是森林居民林汐，违反了 HANDOVER 中“旧黑客松设定不属于本 Demo”的要求。
 3. **`backend/main.py` 是 795 行的单体。** 情绪、关怀、TTS、评估、记忆、世界和两个 WebSocket 共用模块级全局变量；`/emotion/reset` 只给局部变量赋值，状态从未清空（AOCI-4）。
 4. **评估接口不可用。** `/assessment/turn` 以过时签名调用 `merge_scoring` / `compute_dimension_confidence`，返回 500（AOCI-4）；UE 以 JSON body 发送 `session_id`，服务端却只读 query 参数，因此总是返回 “session not found”；离线引擎的 `_infer_missing_focus` 永远返回非空焦点，评估无法结束。
@@ -86,7 +89,11 @@ backend         硬件关怀服务：路由 + CareRuntime（可复用 services �
 
 - 居民对话：UE → `/forest/resident_chat` → `ForestResidentService.chat` → `ArkClient.generate_forest_resident_reply` → 校验 `source=llm`、provider、model 和旧设定词 → 写入双方短期记忆 → UE。旧引擎完全不参与。
 - 情绪与关怀：硬件管线/UE → `/emotion/analyze` → `local_affect`（可选）+ 云端情绪模型 → `AffectRuntime` → `/emotion/state`；`/emotion/care*` 通过 `CareRuntime.npc_profile()` 获取档案，模型不可用时走规则回退，并可附带 TTS 音频。
-- 评估：`/assessment/start` 返回首题 → `/assessment/turn` 进行启发式评分并选出下一题，信息充分后返回 `finished=true` → `/assessment/finish/{id}` 返回画像。
+- 评估：`/assessment/start` 返回首题 → `/assessment/turn` 进行启发式评分并选出下一题，信息充分后返回 `finished=true` → `/assessment/finish/{id}` 返回画像。会话规则：
+  - 空白回答返回 `accepted=false`、`reason=empty_answer` 和原题，会话不变；某领域的题已展示但仍缺信息时，会重新询问该领域。
+  - `progress` 为已有信息的必需领域占比，未完成时最高 0.95；完成后 turn 与 `/assessment/state` 都固定返回 1.0。
+  - 完成后的会话只读：再次提交（非空、空白或重复）返回已存结果和 `accepted=false`，不改画像、轮数或完成时间。
+  - 同一服务内的 turn 请求串行处理，避免迟到的重复请求绕过完成检查。
 
 ### 配置与密钥
 
@@ -121,7 +128,7 @@ backend         硬件关怀服务：路由 + CareRuntime（可复用 services �
 | `SimpleMemoryStore`、`_rule_based_care`、`EmotionOut` 等位于 `backend.main` | 分别移到 `backend/runtime.py` 与 `backend/routes/emotion.py`（`rule_based_care`） |
 | `requirements-test.txt` 需要 `cryptography` | 测试只需居民服务依赖；未接线模块的依赖改列在 `requirements-legacy.txt`；`requirements.txt` 引用居民服务依赖并声明 `edge-tts` |
 
-所有 HTTP 路径、方法和既有响应字段保持兼容。新增字段只有：`/health` 的 `legacy_world_started`，`/assessment/start` 的 `question`/`dimension`，以及 `/assessment/turn` 结束时的 `progress`/`profile_preview`。直接运行 `backend.main` 时的监听地址从 `0.0.0.0` 改为 `127.0.0.1`，与启动脚本保持一致。
+所有 HTTP 路径、方法和既有响应字段保持兼容。新增字段只有：`/health` 的 `legacy_world_started`，`/assessment/start` 的 `question`/`dimension`，`/assessment/turn` 的 `accepted`、`reason`（空白回答或已完成）及完成时的 `progress`/`profile_preview`，以及 `/assessment/state` 的 `finished`。`/assessment/state.progress` 的计算从“已问题数/16”改为“已覆盖领域占比，完成为 1.0”（基线中 turn 接口无法使用，没有依赖旧算法的调用方）。直接运行 `backend.main` 时的监听地址从 `0.0.0.0` 改为 `127.0.0.1`，与启动脚本保持一致。
 
 ### 旧模块与未接线模块
 
@@ -150,7 +157,7 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8010
 
 ## 6. 待决事项与剩余风险
 
-- **需要用户决定**：是否删除未接线模块（`engine/`、`backend/auth.py` 等，约 1 万行）以及旧世界端点。删除会改变对外接口，需要先确认硬件端和外部脚本不依赖它们。
+- 旧世界端点是 UE `BlueprintCallable` 方法对应的公开契约，继续保留。未接线模块（`engine/`、`backend/auth.py` 等，约 1 万行）也保留；将来如需清理，应先确认硬件端和外部脚本不依赖它们，并作为独立变更处理。
 - 两个服务的状态都只保存在内存中，重启后居民短期记忆和评估会话都会丢失。这对当前 Demo 可以接受，但不是持久化方案。
 - `backend/main.py` 的 CORS 仍为 `*`。服务只监听本机回环地址，风险有限。
 - 本次 UE 侧没有代码改动，未在本机执行 UE 编译与 PIE。
