@@ -38,6 +38,8 @@ pnpm check
 | `pnpm dist:win` | 完整检查后生成 Windows portable 包 |
 | `python -m pip install -r requirements-test.txt` 后 `python -m pytest -q` | Python 后端测试；离线运行，不需要 API 密钥，测试会阻断外网连接 |
 
+Python 服务的模块边界与扩展位置见 `docs/ARCHITECTURE.md` 第 3、5 节：新的关怀服务领域放在 `backend/routes/<domain>.py`，共享状态放在 `backend/runtime.CareRuntime`；不要向 `services/engine.py` 或 `legacy_world` 路由添加功能。
+
 当前项目尚未配置统一 Lint/Format 命令。提交前应遵循现有 TypeScript/React 风格和 `.editorconfig`，并把引入 ESLint/Prettier 作为单独、可审查的工程变更。
 
 ## 分支与提交

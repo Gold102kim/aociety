@@ -109,7 +109,8 @@ pnpm configure:local-game
 
 ## 工程文档
 
-- [架构](docs/ARCHITECTURE.md)
+- [系统架构](docs/ARCHITECTURE.md)（Launcher、UE、居民服务 :8000、硬件关怀服务 :8010 的边界与扩展方式）
+- [ADR 0001：Python 服务边界](docs/adr/0001-python-service-boundaries.md)
 - [工程审计](docs/ENGINEERING_AUDIT.md)
 - [安全说明](SECURITY.md)
 - [贡献规范](CONTRIBUTING.md)
