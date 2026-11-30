@@ -16,6 +16,9 @@ import pytest
 
 # Make sure no developer key leaks into a test run and that model clients
 # stay disabled even if a local .env exists.
+# Never read the developer's project .env during tests (core/env.py).
+os.environ["AOCIETY_SKIP_DOTENV"] = "1"
+
 for _key in (
     "DEEPSEEK_ENABLE_IN_TESTS",
     "ANTHROPIC_API_KEY",

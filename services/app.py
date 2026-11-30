@@ -5,41 +5,21 @@ import contextlib
 import os
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
+from core.env import load_project_env
+
 from .ark_client import ArkClient
-from .engine import WorldEngine
 from .forest_residents import RESIDENTS, ForestResidentService
+from .legacy_world import LegacyWorld
 
 
-def load_dotenv_file() -> None:
-    env_path = Path(__file__).resolve().parent.parent / ".env"
-    if not env_path.exists():
-        return
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        # Keep the game backend deterministic: stale user/session credentials
-        # must not override the project-local DeepSeek route.
-        if key in {
-            "DEEPSEEK_API_KEY",
-            "DEEPSEEK_BASE_URL",
-            "DEEPSEEK_MODEL",
-        }:
-            os.environ[key] = value
-        else:
-            os.environ.setdefault(key, value)
-
-
-load_dotenv_file()
+# Keep the game backend deterministic: stale user/session credentials must not
+# override the project-local DeepSeek route; other keys yield to the process env.
+load_project_env(force_keys={"DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL"})
 
 
 class WorldActionRequest(BaseModel):
@@ -93,7 +73,8 @@ class AIPulseRequest(BaseModel):
 
 
 PULSE_INTERVAL_SECONDS = int(os.getenv("SHELL_MARKET_PULSE_SECONDS", "60"))
-engine = WorldEngine(pulse_interval_seconds=PULSE_INTERVAL_SECONDS)
+# Legacy hackathon simulation: created on first legacy request only.
+legacy = LegacyWorld(pulse_interval_seconds=PULSE_INTERVAL_SECONDS)
 # The forest demo has its own client/cooldown. Legacy simulation requests must
 # not block or inject state into real-time resident dialogue.
 forest_ark = ArkClient()
@@ -102,17 +83,13 @@ forest_residents = ForestResidentService(forest_ark)
 
 async def pulse_loop() -> None:
     while True:
-        await asyncio.sleep(engine.pulse_interval_seconds)
+        await asyncio.sleep(legacy.pulse_interval_seconds)
         with contextlib.suppress(Exception):
-            if engine._route_choice_required():
-                engine.state["last_tick_at"] = time.time()
-                continue
-            await asyncio.to_thread(engine.ai_pulse, trigger="scheduled", allow_live_llm=False)
+            await asyncio.to_thread(legacy.scheduled_pulse)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    engine.reset()
     task = asyncio.create_task(pulse_loop())
     try:
         yield
@@ -134,7 +111,8 @@ def health() -> dict[str, Any]:
     ).rstrip("/")
     return {
         "status": "ok",
-        "pulse_interval_seconds": engine.pulse_interval_seconds,
+        "pulse_interval_seconds": legacy.pulse_interval_seconds,
+        "legacy_world_started": legacy.started,
         "ai_enabled": forest_ark.enabled,
         "ai_configured": forest_ark.configured,
         "ai_model": model,
@@ -151,18 +129,18 @@ def health() -> dict[str, Any]:
 
 @app.get("/world/state")
 def world_state() -> dict[str, Any]:
-    return {"world_state": engine.snapshot_cached(), "message": ""}
+    return {"world_state": legacy.engine.snapshot_cached(), "message": ""}
 
 
 @app.post("/world/action")
 def world_action(payload: WorldActionRequest) -> dict[str, Any]:
-    result = engine.action(payload.action_type, payload.district, payload.payload)
+    result = legacy.engine.action(payload.action_type, payload.district, payload.payload)
     return {"message": result.message, "world_state": result.world_state}
 
 
 @app.post("/world/end_day")
 def world_end_day(_payload: WorldActionRequest) -> dict[str, Any]:
-    result = engine.end_day()
+    result = legacy.engine.end_day()
     return {"message": result.message, "world_state": result.world_state}
 
 
@@ -170,9 +148,10 @@ def world_end_day(_payload: WorldActionRequest) -> dict[str, Any]:
 def ai_pulse(payload: AIPulseRequest) -> dict[str, Any]:
     trigger = str(payload.trigger or "manual")
     allow_live_llm = trigger not in {"scheduled", "scheduled_scene"}
+    engine = legacy.engine
     if engine._route_choice_required():
         engine.state["last_tick_at"] = time.time()
-        return {"message": "先选路线。", "world_state": engine.snapshot_cached()}
+        return {"message": "先选路线。", "world_state": legacy.engine.snapshot_cached()}
     result = engine.ai_pulse(
         trigger=trigger,
         allow_live_llm=allow_live_llm,
@@ -188,13 +167,13 @@ def ai_pulse(payload: AIPulseRequest) -> dict[str, Any]:
 
 @app.post("/world/reset")
 def world_reset() -> dict[str, Any]:
-    result = engine.reset_world()
+    result = legacy.engine.reset_world()
     return {"message": result.message, "world_state": result.world_state}
 
 
 @app.post("/ai/probe")
 def ai_probe() -> dict[str, Any]:
-    result = engine.probe_ai()
+    result = legacy.engine.probe_ai()
     return {"message": result.message, "world_state": result.world_state}
 
 
@@ -213,7 +192,7 @@ def npc_conversation(payload: ConversationRequest) -> dict[str, Any]:
                 **payload.scene_context,
             },
         )
-    result = engine.conversation(
+    result = legacy.engine.conversation(
         payload.speaker_id,
         payload.listener_id,
         payload.trigger,
@@ -242,13 +221,13 @@ def forest_probe() -> dict[str, Any]:
 
 @app.get("/npc/list")
 def npc_list() -> dict[str, Any]:
-    snapshot = engine.snapshot_cached()
+    snapshot = legacy.engine.snapshot_cached()
     return {"npcs": snapshot.get("npcs", [])}
 
 
 @app.post("/npc/hearing_event")
 def npc_hearing(payload: HearingRequest) -> dict[str, Any]:
-    result = engine.hearing_event(payload.speaker_id, payload.listener_id, payload.line)
+    result = legacy.engine.hearing_event(payload.speaker_id, payload.listener_id, payload.line)
     return {"message": result.message, "world_state": result.world_state}
 
 
@@ -268,7 +247,7 @@ def npc_player_talk(payload: PlayerTalkRequest) -> dict[str, Any]:
                 **payload.scene_context,
             },
         )
-    result = engine.player_talk(
+    result = legacy.engine.player_talk(
         payload.npc_id,
         payload.district,
         payload.topic_id,
