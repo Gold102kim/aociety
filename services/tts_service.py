@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import logging
 import os
 import subprocess
 import threading
@@ -26,6 +27,10 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+
+# Library code logs instead of printing: print() of Chinese text raised
+# UnicodeEncodeError on non-UTF-8 consoles and broke service import (AOCI-4).
+logger = logging.getLogger("aociety.tts")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TTS_DIR = PROJECT_ROOT / "models" / "tts"
@@ -70,12 +75,12 @@ class TTSService:
             import edge_tts
             self._edge_tts_module = edge_tts
             self._tts_method = "edge"
-            print(f"[TTS] edge-tts loaded (声音: {self.voice_name})")
+            logger.info("edge-tts loaded (voice=%s)", self.voice_name)
         except ImportError:
-            print("[TTS] edge-tts 未安装")
+            logger.info("edge-tts not installed; trying pyttsx3")
             self._init_pyttsx3()
         except Exception as e:
-            print(f"[TTS] edge-tts 错误: {e}")
+            logger.warning("edge-tts init failed: %s", e)
             self._init_pyttsx3()
 
     def _init_pyttsx3(self) -> None:
@@ -86,15 +91,15 @@ class TTSService:
             self._pyttsx3_engine.setProperty("rate", 150)
             self._pyttsx3_engine.setProperty("volume", 1.0)
             self._tts_method = "pyttsx3"
-            print("[TTS] pyttsx3 loaded (offline fallback)")
+            logger.info("pyttsx3 loaded (offline fallback)")
         except Exception as e:
-            print(f"[TTS] pyttsx3 加载失败: {e}")
+            logger.warning("pyttsx3 init failed: %s", e)
 
     def set_voice(self, voice_name: str) -> bool:
         """切换甜女声"""
         if voice_name in SWEET_VOICES:
             self.voice_name = voice_name
-            print(f"[TTS] 已切换到: {SWEET_VOICES[voice_name][2]} ({voice_name})")
+            logger.info("voice switched to %s", voice_name)
             return True
         return False
 
@@ -112,7 +117,7 @@ class TTSService:
                     audio_data += chunk["data"]
             return audio_data if audio_data else None
         except Exception as e:
-            print(f"[TTS] Edge合成失败: {e}")
+            logger.warning("edge-tts synthesis failed: %s", e)
             return None
 
     def _edge_synthesize_sync(self, text: str) -> Optional[bytes]:
@@ -156,7 +161,7 @@ class TTSService:
                 self._pyttsx3_engine.runAndWait()
                 return None
             except Exception as e:
-                print(f"[TTS] pyttsx3错误: {e}")
+                logger.warning("pyttsx3 synthesis failed: %s", e)
                 return None
         return None
 

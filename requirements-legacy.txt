@@ -1,0 +1,9 @@
+# Dependencies of modules that no service entrypoint imports (see
+# docs/architecture.md, "Legacy / unwired modules"). Install only when reviving
+# one of them; the running services do not need these packages.
+#   backend/auth.py                 -> python-jose, passlib
+#   backend/openclaw_gateway.py     -> cryptography (via backend/assistant_service.py)
+-r requirements.txt
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+cryptography>=42.0.0

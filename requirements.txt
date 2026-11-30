@@ -1,14 +1,12 @@
-fastapi>=0.128.0
-uvicorn[standard]>=0.40.0
-openai>=1.0.0
-httpx>=0.28.0
-pydantic>=2.0.0
-python-multipart>=0.0.5
-websockets>=10.0
+# Hardware-care service (backend.main, port 8010) + hardware pipeline
+# (services.emotion_pipeline). Includes the resident service dependencies.
+-r requirements-resident.txt
 numpy>=1.24.0
-socksio>=1.0.0
 
-# 情感计算 — 视觉
+# TTS for /tts/* and /emotion/care_with_voice (degrades to "no audio" if absent)
+edge-tts>=6.1.0
+
+# 情感计算 — 视觉 (optional at runtime: /emotion/analyze degrades without them)
 opencv-python>=4.8.0
 mediapipe>=0.10.0
 onnxruntime>=1.15.0
