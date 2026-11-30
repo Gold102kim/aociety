@@ -1,8 +1,8 @@
 """HTTP/WebSocket contract tests for backend/main.py.
 
 Model clients and TTS are replaced with fakes so the suite runs offline and
-without API keys. Known bugs are pinned with strict xfail markers: when a bug
-is fixed the xfail turns into a failure, prompting removal of the marker.
+without API keys. Former AOCI-4 bugs (/emotion/reset, /assessment/turn) are
+covered by regression tests below.
 """
 
 from __future__ import annotations
@@ -15,6 +15,9 @@ from fastapi.testclient import TestClient
 
 import backend.main as main
 from backend.affect_runtime import AffectRuntime
+from backend.routes.emotion import EmotionOut, rule_based_care
+from backend.runtime import SimpleMemoryStore
+from services.tts_service import SWEET_VOICES, TTSService
 
 
 class FakeCareClient:
@@ -50,10 +53,10 @@ class FakeTTS:
         self.texts: list[str] = []
 
     def list_voices(self) -> list[dict[str, Any]]:
-        return main.TTSService.list_voices()
+        return TTSService.list_voices()
 
     def set_voice(self, voice_name: str) -> bool:
-        if voice_name in main.SWEET_VOICES:
+        if voice_name in SWEET_VOICES:
             self.voice_name = voice_name
             return True
         return False
@@ -68,13 +71,14 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     care = FakeCareClient()
     emotion = FakeEmotionModel()
     tts = FakeTTS()
-    monkeypatch.setattr(main, "npc_glm", care)
-    monkeypatch.setattr(main, "glm_emotion", emotion)
-    monkeypatch.setattr(main, "tts_service", tts)
-    monkeypatch.setattr(main, "affect_runtime", AffectRuntime(window_ms=10_000))
-    monkeypatch.setattr(main, "openclaw", main.SimpleMemoryStore())
-    monkeypatch.setattr(main, "_assessment_sessions", {})
-    monkeypatch.setattr(main, "ENABLE_EMOTION", True)
+    rt = main.runtime
+    monkeypatch.setattr(rt, "care_client", care)
+    monkeypatch.setattr(rt, "emotion_model", emotion)
+    monkeypatch.setattr(rt, "tts", tts)
+    monkeypatch.setattr(rt, "affect", AffectRuntime(window_ms=10_000))
+    monkeypatch.setattr(rt, "memory", SimpleMemoryStore())
+    monkeypatch.setattr(rt, "assessment_sessions", {})
+    monkeypatch.setattr(rt, "enable_emotion", True)
     return {"care": care, "emotion": emotion, "tts": tts}
 
 
@@ -85,7 +89,7 @@ def client(fakes: dict[str, Any]) -> Iterator[TestClient]:
 
 
 def _push_affect(support_emotion: str, valence: float, arousal: float) -> dict[str, Any]:
-    return main.affect_runtime.update(
+    return main.runtime.affect.update(
         timestamp_ms=1_000,
         emotion=support_emotion,
         valence=valence,
@@ -131,19 +135,18 @@ def test_analyze_falls_back_to_local_packet_without_model(client: TestClient) ->
     response = client.post("/emotion/analyze", json={"text_hint": "你好"})
     assert response.status_code == 200
     body = response.json()
-    assert set(main.EmotionOut.model_fields) <= set(body)
+    assert set(EmotionOut.model_fields) <= set(body)
 
 
 def test_analyze_returns_degraded_when_emotion_disabled(
     client: TestClient, fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(main, "ENABLE_EMOTION", False)
+    monkeypatch.setattr(main.runtime, "enable_emotion", False)
     body = client.post("/emotion/analyze", json={"text_hint": "x"}).json()
     assert body["degraded"] is True
     assert fakes["emotion"].calls == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: /emotion/reset rebinds a local variable and never clears global state")
 def test_emotion_reset_clears_state(client: TestClient) -> None:
     _push_affect("sad", 0.1, 0.8)
     client.post("/emotion/reset")
@@ -160,7 +163,7 @@ def test_emotion_reset_clears_state(client: TestClient) -> None:
     ],
 )
 def test_rule_based_care_thresholds(support: float, action: str, level: str) -> None:
-    care = main._rule_based_care({"support_need": support}, {})
+    care = rule_based_care({"support_need": support}, {})
     assert care.action == action
     assert care.care_level == level
 
@@ -171,15 +174,26 @@ def test_care_uses_rules_when_model_disabled(client: TestClient, fakes: dict[str
     assert fakes["care"].calls == []
 
 
-def test_care_prefers_model_reply_and_passes_npc_profile(client: TestClient, fakes: dict[str, Any]) -> None:
-    npc = main.world_engine.state["npcs"][0]
+def test_care_prefers_model_reply_and_uses_forest_resident_profile(client: TestClient, fakes: dict[str, Any]) -> None:
     fakes["care"].enabled = True
     fakes["care"].reply = {"npc_line": "要喝点热水吗？", "action": "offer_drink", "care_level": "care"}
 
-    body = client.post("/emotion/care", json={"npc_id": npc["id"]}).json()
+    body = client.post("/emotion/care", json={"npc_id": "npc_01"}).json()
 
     assert body["npc_line"] == "要喝点热水吗？"
-    assert fakes["care"].calls[0]["npc_profile"]["id"] == npc["id"]
+    profile = fakes["care"].calls[0]["npc_profile"]
+    # Regression: npc_01 used to resolve to the legacy hackathon persona.
+    assert profile["id"] == "npc_01"
+    assert profile["name"] == "林汐"
+
+
+def test_care_falls_back_to_legacy_profile_for_non_resident(client: TestClient, fakes: dict[str, Any]) -> None:
+    fakes["care"].enabled = True
+    fakes["care"].reply = {"npc_line": "嗯。", "action": "nod"}
+
+    client.post("/emotion/care", json={"npc_id": "npc_03"})
+
+    assert fakes["care"].calls[0]["npc_profile"]["id"] == "npc_03"
 
 
 def test_care_with_voice_attaches_audio(client: TestClient, fakes: dict[str, Any]) -> None:
@@ -243,15 +257,37 @@ def test_assessment_unknown_session(client: TestClient) -> None:
     assert client.post("/assessment/finish/missing").json() == {"error": "session not found"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="BUG: /assessment/turn calls merge_scoring/compute_dimension_confidence with outdated signatures",
-)
 def test_assessment_turn_advances_session(client: TestClient) -> None:
-    session_id = client.post("/assessment/start").json()["session_id"]
+    start = client.post("/assessment/start").json()
+    assert start["question"]
+    session_id = start["session_id"]
     body = client.post("/assessment/turn", params={"session_id": session_id, "player_input": "慢慢说就好"}).json()
     assert body["finished"] is False
+    assert body["question"] and body["question"] != start["question"]
+    assert 0 < body["progress"] < 1
+
+
+def test_assessment_turn_accepts_ue_json_body(client: TestClient) -> None:
+    """UE posts {"session_id","player_input"} as JSON (AocietyClientSubsystem.cpp)."""
+    session_id = client.post("/assessment/start", json={}).json()["session_id"]
+    body = client.post("/assessment/turn", json={"session_id": session_id, "player_input": "先听我说完"}).json()
+    assert body.get("error") is None
+    assert body["finished"] is False
+    assert client.get(f"/assessment/state/{session_id}").json()["turns"] == 2
+
+
+def test_assessment_full_flow_finishes_with_profile(client: TestClient) -> None:
+    session_id = client.post("/assessment/start").json()["session_id"]
+    answers = ["喜欢被安静地陪着", "别一直追问我", "先想清楚再做决定", "压力大时会沉默", "一杯热茶就很好", "提醒我休息就行"]
+    body: dict[str, Any] = {}
+    for answer in answers:
+        body = client.post("/assessment/turn", json={"session_id": session_id, "player_input": answer}).json()
+        if body["finished"]:
+            break
+    assert body["finished"] is True
+    profile = client.post(f"/assessment/finish/{session_id}").json()["profile"]
+    assert profile["assessment_ready"] is True
+    assert "喜欢被安静地陪着" in profile["interaction_preferences"]
 
 
 # ── memory ────────────────────────────────────────────────────────────

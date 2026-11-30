@@ -95,3 +95,15 @@ def test_build_final_profile_reports_readiness() -> None:
     assert profile["decision_style"] == "先想后做"
     assert profile["conversation_count"] == 5
     assert profile["completion_reason"] == "stable_enough"
+
+
+def test_fallback_turn_analysis_finishes_once_every_area_has_signal() -> None:
+    session = ae.build_initial_session(0)
+    analysis: dict = {}
+    for index, item in enumerate(ae.FALLBACK_QUESTION_BANK):
+        question = {"id": item["id"], "prompt": item["prompt"], "focus": item["focus"]}
+        analysis = ae.fallback_turn_analysis(question, session, f"回答{index}")
+        session = ae.merge_scoring(session, question, f"回答{index}", {**analysis, "stable_enough": analysis["should_finish"]}, index)
+    assert analysis["should_finish"] is True
+    assert analysis["missing_area"] == ""
+    assert ae.should_finish(session) == (True, "stable_enough")

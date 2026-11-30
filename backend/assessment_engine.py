@@ -256,7 +256,9 @@ def _infer_missing_focus(session: Dict[str, object]) -> str:
         return "comfort_preferences"
     if not str(preview.get("care_guidance") or "").strip():
         return "care_guidance"
-    return "stress_response"
+    # Every area has signal. Returning a focus here meant the offline path
+    # could never report ``should_finish`` (AOCI-5).
+    return ""
 
 
 def extract_next_question_from_model(text: str) -> Dict[str, object]:
