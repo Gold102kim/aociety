@@ -16,6 +16,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Materials/MaterialInterface.h"
+#include "NavigationSystem.h"
 #include "TimerManager.h"
 
 namespace
@@ -148,6 +149,8 @@ void AAocietyNPCCharacter::BeginPlay()
 {
     Super::BeginPlay();
 
+    VisualScale = FMath::Clamp(VisualScale, 0.25f, 3.0f);
+
     ResidentVisual->SetReceivesDecals(false);
     GetMesh()->SetReceivesDecals(false);
 
@@ -186,7 +189,7 @@ void AAocietyNPCCharacter::BeginPlay()
             this, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
         RuntimeVisualActor->SetActorRelativeLocation(FVector(0.0f, 0.0f, -46.0f));
         RuntimeVisualActor->SetActorRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-        RuntimeVisualActor->SetActorRelativeScale3D(FVector::OneVector);
+        RuntimeVisualActor->SetActorRelativeScale3D(FVector(VisualScale));
 
         USkeletalMeshComponent* VisualMesh =
             RuntimeVisualActor->GetSkeletalMeshComponent();
@@ -237,7 +240,7 @@ void AAocietyNPCCharacter::BeginPlay()
     Movement->bOrientRotationToMovement = true;
     Movement->bUseControllerDesiredRotation = false;
     Movement->MaxWalkSpeed = WanderSpeed;
-    SolidBubble->SetRelativeLocation(FVector(0.0f, 0.0f, 150.0f));
+    SolidBubble->SetRelativeLocation(FVector(0.0f, 0.0f, 150.0f * VisualScale));
     SolidBubble->SetDrawSize(FVector2D(512.0f, 210.0f));
     SolidBubble->SetRelativeScale3D(FVector(0.18f));
     SolidBubble->SetWidgetSpace(EWidgetSpace::World);
@@ -265,7 +268,7 @@ void AAocietyNPCCharacter::BeginPlay()
         TEXT("[AocietyNPC] ready id=%s actor_scale=%s mesh_scale=%s idle=%s walk=%s"),
         *NpcId,
         *GetActorScale3D().ToCompactString(),
-        *ResidentVisual->GetRelativeScale3D().ToCompactString(),
+        *FString::Printf(TEXT("%.2f"), VisualScale),
         *GetNameSafe(IdleAnimation),
         *GetNameSafe(WalkAnimation));
 }
@@ -432,19 +435,67 @@ void AAocietyNPCCharacter::FocusOnActor(AActor* OtherActor, float Duration)
 
 void AAocietyNPCCharacter::PickWanderTarget()
 {
-    FVector2D Offset = FMath::RandPointInCircle(WanderRadius);
-    const float MinimumTravel = FMath::Min(90.0f, WanderRadius * 0.45f);
-    for (int32 Attempt = 0;
-         Attempt < 4 && Offset.SizeSquared() < FMath::Square(MinimumTravel);
-         ++Attempt)
+    // Only accept destinations baked into the level's navigation mesh.  The
+    // former geometric circle could select terrain outside the walkable town
+    // and made residents cross empty space or fall through map edges.
+    UNavigationSystemV1* NavigationSystem =
+        FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+    FNavLocation NavigationLocation;
+    if (NavigationSystem &&
+        NavigationSystem->GetRandomReachablePointInRadius(
+            HomeLocation, WanderRadius, NavigationLocation))
     {
-        Offset = FMath::RandPointInCircle(WanderRadius);
+        WanderTarget = NavigationLocation.Location;
+        TimeUntilNextTarget = FMath::Max(
+            8.0f,
+            (WanderRadius / FMath::Max(1.0f, WanderSpeed)) * 3.0f + 4.0f);
+        bWaitingAtTarget = false;
+        return;
     }
-    WanderTarget = HomeLocation + FVector(Offset.X, Offset.Y, 0.0f);
-    TimeUntilNextTarget = FMath::Max(
-        8.0f,
-        (WanderRadius / FMath::Max(1.0f, WanderSpeed)) * 3.0f + 4.0f);
-    bWaitingAtTarget = false;
+
+    // The prototype map does not yet have a baked NavMesh in every open
+    // garden area.  In that case retain organic movement, but restrict it to
+    // nearby points that have an actual walkable ground hit.  This is safer
+    // than using raw XY coordinates, which was the cause of void walks.
+    const float SafeRadius = FMath::Min(WanderRadius, 180.0f);
+    FCollisionQueryParams GroundQuery(
+        SCENE_QUERY_STAT(AocietyNPCWanderGround), false, this);
+    for (int32 Attempt = 0; Attempt < 18; ++Attempt)
+    {
+        const FVector2D Offset = FMath::RandPointInCircle(SafeRadius);
+        if (Offset.SizeSquared() < FMath::Square(60.0f))
+        {
+            continue;
+        }
+
+        const FVector Candidate(HomeLocation.X + Offset.X,
+            HomeLocation.Y + Offset.Y, HomeLocation.Z);
+        FHitResult GroundHit;
+        if (GetWorld()->LineTraceSingleByChannel(
+                GroundHit,
+                Candidate + FVector(0.0f, 0.0f, 900.0f),
+                Candidate - FVector(0.0f, 0.0f, 1600.0f),
+                ECC_Visibility,
+                GroundQuery) &&
+            GroundHit.ImpactNormal.Z >= 0.65f)
+        {
+            WanderTarget = GroundHit.ImpactPoint;
+            TimeUntilNextTarget = FMath::Max(
+                6.0f,
+                (SafeRadius / FMath::Max(1.0f, WanderSpeed)) * 2.0f + 3.0f);
+            bWaitingAtTarget = false;
+            return;
+        }
+    }
+
+    UE_LOG(LogTemp, Warning,
+        TEXT("[AocietyNPC] No safe wander ground for %s; waiting at home"),
+        *NpcId);
+    WanderTarget = GetActorLocation();
+    bWaitingAtTarget = true;
+    TimeUntilNextTarget = FMath::FRandRange(3.0f, 6.0f);
+    GetCharacterMovement()->StopMovementImmediately();
+    PlayLocomotionAnimation(false);
 }
 
 void AAocietyNPCCharacter::BeginWanderPause()

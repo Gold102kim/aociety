@@ -122,6 +122,13 @@
 		{
 			"Name": "DynamicSkySystem",
 			"Enabled": true
+		},
+		{
+			"Name": "Tripo3DUEBridge",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
 		}
 	],
 	"TargetPlatforms": [

@@ -32,6 +32,8 @@ ue5_project/Content/*
 !ue5_project/Content/Modular_Rural_Cabin/**
 !ue5_project/Content/Python/
 !ue5_project/Content/Python/**
+!ue5_project/Content/TripoModels/
+!ue5_project/Content/TripoModels/**
 ue5_project/Content/Python/__pycache__/
 
 # Editor and IDE state

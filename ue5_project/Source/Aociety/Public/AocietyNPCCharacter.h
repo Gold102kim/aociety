@@ -46,6 +46,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Aociety|Animation")
     TObjectPtr<class UAnimSequence> WalkAnimation;
 
+    // Keeps imported characters visually consistent with Ecy without changing
+    // their gameplay capsule or interaction distances.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Aociety|Visual", meta=(ClampMin="0.25", ClampMax="3.0"))
+    float VisualScale = 1.0f;
+
     UFUNCTION(BlueprintCallable, Category="Aociety|NPC")
     void ShowDialogue(
         const FString& Line,

@@ -11,12 +11,15 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
 #include "Engine/SkyLight.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
+#include "Animation/AnimSequence.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -65,7 +68,58 @@ FString GetResidentDisplayName(
     {
         return TEXT("小樱");
     }
+    if (NpcId == TEXT("npc_03"))
+    {
+        return TEXT("夏音");
+    }
     return TEXT("小镇居民");
+}
+
+void EnsureTripoResident(UWorld* World)
+{
+    if (!World || FindResidentNPC(World, TEXT("npc_03")))
+    {
+        return;
+    }
+
+    USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr,
+        TEXT("/Game/TripoModels/anime_girl_3d_model_1/anime_girl_3d_model_1.anime_girl_3d_model_1"));
+    UAnimSequence* Idle = LoadObject<UAnimSequence>(nullptr,
+        TEXT("/Game/TripoModels/anime_girl_3d_model_1/Animations/anime_girl_3d_model_1_idle.anime_girl_3d_model_1_idle"));
+    UAnimSequence* Walk = LoadObject<UAnimSequence>(nullptr,
+        TEXT("/Game/TripoModels/anime_girl_3d_model_1/Animations/anime_girl_3d_model_1_walk.anime_girl_3d_model_1_walk"));
+    if (!Mesh || !Idle || !Walk)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("[AocietyNPC] Tripo npc_03 assets unavailable mesh=%s idle=%s walk=%s"),
+            *GetNameSafe(Mesh), *GetNameSafe(Idle), *GetNameSafe(Walk));
+        return;
+    }
+
+    FActorSpawnParameters SpawnParameters;
+    SpawnParameters.Name = TEXT("AocietyResident_Npc03_Xiayin");
+    SpawnParameters.SpawnCollisionHandlingOverride =
+        ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+    AAocietyNPCCharacter* Resident = World->SpawnActor<AAocietyNPCCharacter>(
+        AAocietyNPCCharacter::StaticClass(), FVector(1240.0f, 1180.0f, 110.0f),
+        FRotator(0.0f, 135.0f, 0.0f), SpawnParameters);
+    if (!Resident)
+    {
+        UE_LOG(LogTemp, Error, TEXT("[AocietyNPC] Failed to spawn npc_03"));
+        return;
+    }
+
+    Resident->NpcId = TEXT("npc_03");
+    Resident->DisplayName = TEXT("夏音");
+    Resident->Tags.AddUnique(FName("npc_03"));
+    Resident->WanderRadius = 360.0f;
+    Resident->WanderSpeed = 92.0f;
+    Resident->bEnableWander = true;
+    Resident->GetMesh()->SetSkeletalMeshAsset(Mesh);
+    Resident->IdleAnimation = Idle;
+    Resident->WalkAnimation = Walk;
+    UE_LOG(LogTemp, Display,
+        TEXT("[AocietyNPC] Spawned Tripo npc_03 with imported idle/walk animations"));
 }
 }
 
@@ -106,6 +160,14 @@ void AAocietyGameMode::BeginPlay()
     }
 
     InitializeWorldEnvironment();
+    // Defer the streamed Tripo skeletal asset until the world has completed
+    // BeginPlay. This lets the third resident receive its own BeginPlay and
+    // animation initialization after the town is fully ready.
+    TWeakObjectPtr<UWorld> ResidentWorld = GetWorld();
+    GetWorldTimerManager().SetTimerForNextTick([ResidentWorld]()
+    {
+        EnsureTripoResident(ResidentWorld.Get());
+    });
 
     TArray<AActor*> DialogueTriggers;
     UGameplayStatics::GetAllActorsWithTag(
@@ -220,7 +282,7 @@ void AAocietyGameMode::InitializeWorldEnvironment()
         HeightFog = Cast<AExponentialHeightFog>(Fogs[0]);
     }
 
-    for (TActorIterator<AActor> It(World); It; ++It)
+    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
     {
         TArray<ULightComponent*> Components;
         It->GetComponents<ULightComponent>(Components);
@@ -234,18 +296,17 @@ void AAocietyGameMode::InitializeWorldEnvironment()
             OriginalLightIntensities.Add(Component, Component->Intensity);
         }
     }
-    if (NightLights.Num() == 0)
     {
-        // The authored cabin pack uses emissive meshes rather than light actors.
-        // Add a restrained set of warm, movable window/porch lights so the
-        // dusk-to-night transition is visible in the playable demo.
-        const FVector LightLocations[] = {
-            FVector(-980.0f, -260.0f, 420.0f),
-            FVector(720.0f, -180.0f, 420.0f),
-            FVector(-760.0f, 1080.0f, 420.0f),
-            FVector(1120.0f, 1120.0f, 420.0f),
-            FVector(0.0f, 320.0f, 520.0f)};
-        for (const FVector& Location : LightLocations)
+        // Cabin interiors already receive light from their authored emissive
+        // materials.  Do not put large point lights inside them: at night that
+        // turns every room into a blown-out white box.  These are deliberately
+        // small, exterior-only porch pools.
+        const FVector PorchLightLocations[] = {
+            FVector(-1220.0f, -520.0f, 260.0f),
+            FVector(520.0f, -480.0f, 250.0f),
+            FVector(-980.0f, 820.0f, 250.0f),
+            FVector(900.0f, 860.0f, 250.0f)};
+        for (const FVector& Location : PorchLightLocations)
         {
             if (APointLight* Actor = World->SpawnActor<APointLight>(
                     APointLight::StaticClass(), Location, FRotator::ZeroRotator))
@@ -257,9 +318,44 @@ void AAocietyGameMode::InitializeWorldEnvironment()
                     continue;
                 }
                 Component->SetMobility(EComponentMobility::Movable);
-                Component->SetIntensity(8000.0f);
-                Component->SetAttenuationRadius(1100.0f);
-                Component->SetLightColor(FLinearColor(1.0f, 0.56f, 0.24f));
+                Component->SetIntensity(700.0f);
+                Component->SetAttenuationRadius(420.0f);
+                Component->SetLightColor(FLinearColor(1.0f, 0.59f, 0.30f));
+                Component->SetCastShadows(true);
+                NightLights.Add(Component);
+                OriginalLightIntensities.Add(Component, Component->Intensity);
+            }
+        }
+
+        // A separate road-light layer keeps the paths readable without
+        // bleaching the cabins.  Keep it independent from porch lights so a
+        // future house-art pass can never make the street lights disappear.
+        const FVector RoadLightLocations[] = {
+            FVector(-1500.0f, -1050.0f, 310.0f),
+            FVector(-600.0f, -980.0f, 310.0f),
+            FVector(260.0f, -730.0f, 310.0f),
+            FVector(1120.0f, -360.0f, 310.0f),
+            FVector(-1360.0f, 260.0f, 310.0f),
+            FVector(-300.0f, 410.0f, 310.0f),
+            FVector(620.0f, 520.0f, 310.0f),
+            FVector(1480.0f, 820.0f, 310.0f)};
+        for (const FVector& Location : RoadLightLocations)
+        {
+            if (APointLight* Actor = World->SpawnActor<APointLight>(
+                    APointLight::StaticClass(), Location, FRotator::ZeroRotator))
+            {
+                UPointLightComponent* Component = Cast<UPointLightComponent>(
+                    Actor->GetLightComponent());
+                if (!Component)
+                {
+                    continue;
+                }
+                Component->SetMobility(EComponentMobility::Movable);
+                Component->SetIntensity(2100.0f);
+                Component->SetAttenuationRadius(620.0f);
+                Component->SetSourceRadius(12.0f);
+                Component->SetSoftSourceRadius(48.0f);
+                Component->SetLightColor(FLinearColor(1.0f, 0.72f, 0.43f));
                 Component->SetCastShadows(true);
                 NightLights.Add(Component);
                 OriginalLightIntensities.Add(Component, Component->Intensity);
@@ -309,7 +405,7 @@ void AAocietyGameMode::UpdateWorldEnvironment(float DeltaSeconds)
     }
 
     const float WeatherLightScale = WeatherState == 0
-        ? 1.0f : WeatherState == 1 ? 0.72f : 0.48f;
+        ? 1.0f : WeatherState == 1 ? 0.78f : 0.62f;
     const float SunAngle = (WorldClockMinutes / 1440.0f) * 360.0f - 90.0f;
     const float SolarElevation = FMath::Sin(FMath::DegreesToRadians(SunAngle));
     const bool bNight = SolarElevation < -0.08f;
@@ -319,12 +415,13 @@ void AAocietyGameMode::UpdateWorldEnvironment(float DeltaSeconds)
     {
         // UE directional lights point along local -X; a negative pitch puts the
         // morning/noon sun toward the authored ground instead of above the sky.
-        SunLight->SetActorRotation(FRotator(-SunAngle, -35.0f, 0.0f));
+        const float LightingAngle = bNight ? SunAngle + 180.0f : SunAngle;
+        SunLight->SetActorRotation(FRotator(-LightingAngle, -35.0f, 0.0f));
         if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(
                 SunLight->GetLightComponent()))
         {
             Light->SetIntensity(
-                FMath::Lerp(0.35f, 4.2f, DayBlend) * WeatherLightScale);
+                FMath::Lerp(1.0f, 4.2f, DayBlend) * WeatherLightScale);
             const FLinearColor DayColor = WeatherState == 0
                 ? FLinearColor(1.0f, 0.88f, 0.68f)
                 : FLinearColor(0.72f, 0.76f, 0.82f);
@@ -336,7 +433,7 @@ void AAocietyGameMode::UpdateWorldEnvironment(float DeltaSeconds)
     {
         USkyLightComponent* Light = SkyLight->GetLightComponent();
         Light->SetIntensity(
-            FMath::Lerp(0.62f, 1.0f, DayBlend) * FMath::Lerp(0.9f, 1.0f, WeatherLightScale));
+            FMath::Lerp(1.25f, 1.12f, DayBlend) * FMath::Lerp(0.9f, 1.0f, WeatherLightScale));
         Light->SetLightColor(WeatherState == 0
             ? FLinearColor::White
             : FLinearColor(0.62f, 0.68f, 0.76f));
@@ -352,9 +449,31 @@ void AAocietyGameMode::UpdateWorldEnvironment(float DeltaSeconds)
         const float WeatherFog = WeatherState == 0 ? 0.0008f : WeatherState == 1 ? 0.0022f : 0.0045f;
         Fog->FogDensity = FMath::Lerp(WeatherFog, WeatherFog * 1.35f, bNight ? 1.0f : 0.0f);
         Fog->FogHeightFalloff = 0.18f;
-        Fog->SetFogInscatteringColor(bNight
-            ? FLinearColor(0.025f, 0.04f, 0.10f)
-            : FLinearColor(0.72f, 0.82f, 1.0f));
+        const FLinearColor FogColor = bNight
+            ? FLinearColor(0.012f, 0.008f, 0.026f)
+            : FLinearColor(0.72f, 0.82f, 1.0f);
+        Fog->SetFogInscatteringColor(FogColor);
+        Fog->SetDirectionalInscatteringColor(FogColor);
+    }
+
+    // The authored DynamicSkySystem sphere is used only after dusk.  During
+    // the day SkyAtmosphere remains authoritative; at night the sphere gives
+    // us its proper Milky Way texture instead of a procedural blue horizon.
+    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+    {
+        if (!It->ActorHasTag(TEXT("AocietyNightSky")))
+        {
+            continue;
+        }
+        TArray<UStaticMeshComponent*> SkyMeshes;
+        It->GetComponents<UStaticMeshComponent>(SkyMeshes);
+        for (UStaticMeshComponent* SkyMesh : SkyMeshes)
+        {
+            if (SkyMesh)
+            {
+                SkyMesh->SetVisibility(bNight, true);
+            }
+        }
     }
     const bool bRain = WeatherState == 2;
     if (WeatherParticles)
@@ -383,7 +502,7 @@ void AAocietyGameMode::UpdateWorldEnvironment(float DeltaSeconds)
             Light->SetVisibility(bNight);
             if (Original)
             {
-                Light->SetIntensity(bNight ? *Original : 0.0f);
+                Light->SetIntensity(bNight ? *Original * 1.10f : 0.0f);
             }
         }
     }
@@ -512,9 +631,15 @@ void AAocietyGameMode::StartAmbientNPCConversation()
         return;
     }
 
-    const FString SpeakerId = bAmbientSpeakerIsNpc01 ? TEXT("npc_01") : TEXT("npc_02");
-    const FString ListenerId = bAmbientSpeakerIsNpc01 ? TEXT("npc_02") : TEXT("npc_01");
-    bAmbientSpeakerIsNpc01 = !bAmbientSpeakerIsNpc01;
+    static const FString ResidentIds[] = {
+        TEXT("npc_01"), TEXT("npc_02"), TEXT("npc_03"),
+        TEXT("npc_04"), TEXT("npc_05"), TEXT("npc_06")};
+    constexpr int32 ResidentCount = UE_ARRAY_COUNT(ResidentIds);
+    const int32 SpeakerIndex = AmbientConversationIndex % ResidentCount;
+    const int32 ListenerIndex = (SpeakerIndex + 1) % ResidentCount;
+    AmbientConversationIndex = (AmbientConversationIndex + 1) % ResidentCount;
+    const FString& SpeakerId = ResidentIds[SpeakerIndex];
+    const FString& ListenerId = ResidentIds[ListenerIndex];
 
     AAocietyNPCCharacter* Speaker = FindResidentNPC(this, SpeakerId);
     AAocietyNPCCharacter* Listener = FindResidentNPC(this, ListenerId);

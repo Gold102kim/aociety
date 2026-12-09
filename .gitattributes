@@ -1,3 +1,6 @@
 ue5_project/Content/Aociety/MotionMatching/** filter=lfs diff=lfs merge=lfs -text
+ue5_project/Content/Aociety/Maps/** filter=lfs diff=lfs merge=lfs -text
 ue5_project/Content/Modular_Rural_Cabin/** filter=lfs diff=lfs merge=lfs -text
 ue5_project/Plugins/DynamicSkySystem/Content/** filter=lfs diff=lfs merge=lfs -text
+ue5_project/Content/TripoModels/** filter=lfs diff=lfs merge=lfs -text
+SourceAssets/AssetLibrary/** filter=lfs diff=lfs merge=lfs -text

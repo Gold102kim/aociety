@@ -105,24 +105,47 @@ class ArkClient:
             return self._dialogue_executor
         return self._background_executor
 
+    @staticmethod
+    def _is_transient_upstream_error(error: Exception) -> bool:
+        """Only retry failures that are safe to retry against the provider."""
+        status_code = getattr(error, "status_code", None)
+        return status_code in {429, 500, 502, 503, 504} or isinstance(
+            error, TimeoutError
+        )
+
     def _create_completion(self, task_type: str, **kwargs: Any) -> Any:
         if self._client is None:
             raise RuntimeError("ark client disabled")
         if time.time() < self._disabled_until:
             raise RuntimeError("ark client cooling down")
-        future = self._executor_for_task(task_type).submit(self._client.chat.completions.create, **kwargs)
-        try:
-            response = future.result(timeout=self.hard_timeout_seconds)
-            self._disabled_until = 0.0
-            self._last_error = ""
-            return response
-        except FuturesTimeoutError as exc:
-            future.cancel()
-            self._disable_temporarily(f"ark hard timeout after {self.hard_timeout_seconds:.1f}s")
-            raise TimeoutError(f"ark hard timeout after {self.hard_timeout_seconds:.1f}s") from exc
-        except Exception as exc:
-            self._disable_temporarily(str(exc))
-            raise
+        last_error: Exception | None = None
+        for attempt in range(2):
+            future = self._executor_for_task(task_type).submit(
+                self._client.chat.completions.create, **kwargs
+            )
+            try:
+                response = future.result(timeout=self.hard_timeout_seconds)
+                self._disabled_until = 0.0
+                self._last_error = ""
+                return response
+            except FuturesTimeoutError as exc:
+                future.cancel()
+                last_error = TimeoutError(
+                    f"ark hard timeout after {self.hard_timeout_seconds:.1f}s"
+                )
+            except Exception as exc:
+                last_error = exc
+
+            if attempt == 0 and self._is_transient_upstream_error(last_error):
+                # A single short retry prevents an intermittent upstream 502
+                # from surfacing as a fake in-game dialogue failure.
+                time.sleep(0.35)
+                continue
+            break
+
+        assert last_error is not None
+        self._disable_temporarily(str(last_error))
+        raise last_error
 
     @staticmethod
     def thinking_disabled_body() -> dict[str, Any]:

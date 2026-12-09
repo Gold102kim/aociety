@@ -304,7 +304,12 @@ void UAocietyClientSubsystem::RequestNPCDialogue(const FString& NpcId,
     const bool bAmbient = TopicId == TEXT("ambient_resident_chat");
     const FString Mode = bAmbient ? TEXT("ambient") : TEXT("player");
     const FString CounterpartId = bAmbient
-        ? (NpcId == TEXT("npc_01") ? TEXT("npc_02") : TEXT("npc_01"))
+        ? (NpcId == TEXT("npc_01") ? TEXT("npc_02")
+           : NpcId == TEXT("npc_02") ? TEXT("npc_03")
+           : NpcId == TEXT("npc_03") ? TEXT("npc_04")
+           : NpcId == TEXT("npc_04") ? TEXT("npc_05")
+           : NpcId == TEXT("npc_05") ? TEXT("npc_06")
+           : TEXT("npc_01"))
         : TEXT("");
     if (!bAmbient)
     {

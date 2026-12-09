@@ -35,7 +35,7 @@ private:
 
     TMap<TWeakObjectPtr<AActor>, double> LastTriggerTimes;
     FTimerHandle AmbientConversationTimer;
-    bool bAmbientSpeakerIsNpc01 = true;
+    int32 AmbientConversationIndex = 0;
 
     float WorldClockMinutes = 8.0f * 60.0f;
     float WorldDayLengthSeconds = 600.0f;
