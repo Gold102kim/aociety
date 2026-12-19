@@ -17,6 +17,12 @@ for (const command of ['dist:win', 'dist:representative-local']) {
   assert.ok(stages.length > 2, `${command} must build only after the safety gates.`);
 }
 
+for (const config of [pkg.build, require('../build/representative-local.cjs')]) {
+  assert.ok(config.files.includes('!dist/models/**/*'), 'Local avatar assets must not enter the desktop application archive.');
+  assert.ok(config.files.includes('!dist/.vite/**/*'));
+  assert.ok(config.files.indexOf('dist/models/README.md') > config.files.indexOf('!dist/models/**/*'));
+}
+
 const expectedElectron = pkg.devDependencies.electron;
 const auditSource = fs.readFileSync(require.resolve('./audit-local-package.cjs'), 'utf8');
 assert.ok(auditSource.includes("const expectedElectron = require('../package.json').devDependencies.electron;"), 'The root exact pin, not installed metadata, must define the expected runtime.');

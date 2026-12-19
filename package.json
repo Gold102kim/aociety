@@ -60,7 +60,7 @@
     "react-dom": "19.2.7",
     "three": "0.185.1",
     "typescript": "7.0.2",
-    "vite": "8.1.6",
+    "vite": "8.1.7",
     "wait-on": "9.0.10"
   },
   "build": {
@@ -75,6 +75,9 @@
     },
     "files": [
       "dist/**/*",
+      "!dist/models/**/*",
+      "dist/models/README.md",
+      "!dist/.vite/**/*",
       "dist-electron/**/*",
       "package.json"
     ],

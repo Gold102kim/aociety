@@ -4,6 +4,7 @@
 
 #include "AocietyClientSubsystem.h"
 #include "AocietyRequestJson.h"
+#include "AocietyResidents.h"
 #include "AocietyConversationScope.h"
 #include "AocietyDialogueValidation.h"
 #include "HttpModule.h"
@@ -182,6 +183,7 @@ void UAocietyClientSubsystem::Disconnect()
         Request->CancelRequest();
     }
     ActiveRequests.Reset();
+    bWalkPending = false;
     if (WS.IsValid())
     {
         WS->OnConnected().Clear();
@@ -347,14 +349,14 @@ void UAocietyClientSubsystem::RequestNPCCare(const FString& NpcId)
 void UAocietyClientSubsystem::RequestNPCDialogue(const FString& NpcId,
                                                  const FString& PlayerInput,
                                                  const FString& District,
-                                                 const FString& TopicId)
+                                                 const FString& TopicId,
+                                                 const FString& AmbientListenerId)
 {
     if (bShuttingDown || NpcId.IsEmpty() || PlayerInput.IsEmpty()) return;
     const bool bAmbient = TopicId == TEXT("ambient_resident_chat");
+    if (bAmbient && (AmbientListenerId.IsEmpty() || AmbientListenerId == NpcId)) return;
     const FString Mode = bAmbient ? TEXT("ambient") : TEXT("player");
-    const FString CounterpartId = bAmbient
-        ? (NpcId == TEXT("npc_01") ? TEXT("npc_02") : TEXT("npc_01"))
-        : TEXT("");
+    const FString CounterpartId = bAmbient ? AmbientListenerId : FString();
     if (!bAmbient)
     {
         FAocietyConversationEntry PlayerEntry;
@@ -402,6 +404,52 @@ void UAocietyClientSubsystem::RequestNPCDialogue(const FString& NpcId,
         this, &UAocietyClientSubsystem::OnDialogueHttpDone,
         NpcId, Mode, CounterpartId);
     StartHttpRequest(Req, 45.0f);
+}
+
+void UAocietyClientSubsystem::SimulateTownWalk(TFunction<void(const FString&)> OnComplete)
+{
+    if (bShuttingDown || bWalkPending || ConversationNamespace.IsEmpty())
+    {
+        OnComplete(FString());
+        return;
+    }
+    bWalkPending = true;
+    TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = FHttpModule::Get().CreateRequest();
+    Req->SetURL(BackendURL + TEXT("/forest/autonomy/tick?once=true"));
+    Req->SetVerb(TEXT("POST"));
+    // Persistence is scoped to the account/agent. Chat history remains session-only.
+    Req->SetHeader(TEXT("X-Aociety-Scope"), ConversationNamespace.Len() == 32
+        ? ConversationNamespace : ResidentConversationScope);
+    Req->OnProcessRequestComplete().BindWeakLambda(this,
+        [this, OnComplete](FHttpRequestPtr, FHttpResponsePtr Response, bool bSuccess)
+        {
+            bWalkPending = false;
+            TSharedPtr<FJsonObject> Root;
+            const TSharedPtr<FJsonObject>* Event = nullptr;
+            FString NpcId, Summary;
+            bool bOk = false;
+            if (!bSuccess || !Response.IsValid() || Response->GetResponseCode() != 200
+                || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response->GetContentAsString()), Root)
+                || !Root.IsValid() || !Root->TryGetBoolField(TEXT("ok"), bOk) || !bOk
+                || !Root->TryGetObjectField(TEXT("event"), Event) || !Event || !Event->IsValid()
+                || !(*Event)->TryGetStringField(TEXT("npc_id"), NpcId)
+                || AocietyResidents::NameFor(NpcId).IsEmpty()
+                || !(*Event)->TryGetStringField(TEXT("summary"), Summary) || Summary.IsEmpty())
+            {
+                OnComplete(FString());
+                return;
+            }
+            FAocietyConversationEntry Entry;
+            Entry.NpcId = NpcId;
+            Entry.Sender = TEXT("ecy");
+            Entry.Text = Summary.Left(300);
+            Entry.Source = TEXT("本地模拟");
+            Entry.Model = TEXT("小镇散步");
+            Entry.Timestamp = FDateTime::UtcNow().ToIso8601();
+            AppendConversationEntry(Entry);
+            OnComplete(NpcId);
+        });
+    StartHttpRequest(Req, 5.0f);
 }
 
 TArray<FAocietyConversationEntry>

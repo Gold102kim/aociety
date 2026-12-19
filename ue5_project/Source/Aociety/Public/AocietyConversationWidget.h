@@ -38,8 +38,7 @@ protected:
 private:
     FReply HandleSendClicked();
     FReply HandleCloseClicked();
-    FReply HandleLinxiClicked();
-    FReply HandleSakuraClicked();
+    FReply HandleWalkClicked();
     void HandleTextCommitted(const FText& Text, ETextCommit::Type CommitType);
 
     UFUNCTION()

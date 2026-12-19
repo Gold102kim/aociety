@@ -480,7 +480,7 @@ class WorldEngine:
             self._seed_global_news()
             self._apply_clock_state()
             self._apply_npc_schedule()
-            self._generate_ai_pulse(trigger="boot")
+            self._generate_ai_pulse(trigger="boot", allow_live_llm_override=False)
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:

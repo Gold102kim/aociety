@@ -1,6 +1,7 @@
 // Copyright Aociety. 保留所有权利.
 
 #include "AocietyGameMode.h"
+#include "AocietyResidents.h"
 #include "AocietyClientSubsystem.h"
 #include "AocietyPlayerCharacter.h"
 #include "AocietyNPCCharacter.h"
@@ -19,13 +20,18 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
-#include "HAL/FileManager.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimSequence.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Misc/PackageName.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "Misc/Paths.h"
 #include "TimerManager.h"
 
 namespace
@@ -60,15 +66,8 @@ FString GetResidentDisplayName(
     {
         return NPC->DisplayName;
     }
-    if (NpcId == TEXT("npc_01"))
-    {
-        return TEXT("林汐");
-    }
-    if (NpcId == TEXT("npc_02"))
-    {
-        return TEXT("小樱");
-    }
-    return TEXT("小镇居民");
+    const FString Name = AocietyResidents::NameFor(NpcId);
+    return Name.IsEmpty() ? FString(TEXT("小镇居民")) : Name;
 }
 
 AStaticMeshActor* SpawnFallbackShape(
@@ -122,6 +121,56 @@ AStaticMeshActor* SpawnFallbackShape(
     }
     return Actor;
 }
+
+void EnsureTripoResident(UWorld* World)
+{
+    if (!World || FindResidentNPC(World, TEXT("npc_03"))
+        || !FPackageName::DoesPackageExist(TEXT("/Game/TripoModels/anime_girl_3d_model_1/anime_girl_3d_model_1")))
+    {
+        return;
+    }
+
+    USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr,
+        TEXT("/Game/TripoModels/anime_girl_3d_model_1/anime_girl_3d_model_1.anime_girl_3d_model_1"));
+    UAnimSequence* Idle = LoadObject<UAnimSequence>(nullptr,
+        TEXT("/Game/TripoModels/anime_girl_3d_model_1/Animations/anime_girl_3d_model_1_idle.anime_girl_3d_model_1_idle"));
+    UAnimSequence* Walk = LoadObject<UAnimSequence>(nullptr,
+        TEXT("/Game/TripoModels/anime_girl_3d_model_1/Animations/anime_girl_3d_model_1_walk.anime_girl_3d_model_1_walk"));
+    if (!Mesh || !Idle || !Walk)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("[AocietyNPC] Tripo npc_03 assets unavailable mesh=%s idle=%s walk=%s"),
+            *GetNameSafe(Mesh), *GetNameSafe(Idle), *GetNameSafe(Walk));
+        return;
+    }
+
+    FActorSpawnParameters SpawnParameters;
+    SpawnParameters.bDeferConstruction = true;
+    SpawnParameters.Name = TEXT("AocietyResident_Npc03_Xiayin");
+    SpawnParameters.SpawnCollisionHandlingOverride =
+        ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+    AAocietyNPCCharacter* Resident = World->SpawnActor<AAocietyNPCCharacter>(
+        AAocietyNPCCharacter::StaticClass(), FVector(1240.0f, 1180.0f, 110.0f),
+        FRotator(0.0f, 135.0f, 0.0f), SpawnParameters);
+    if (!Resident)
+    {
+        UE_LOG(LogTemp, Error, TEXT("[AocietyNPC] Failed to spawn npc_03"));
+        return;
+    }
+
+    Resident->NpcId = TEXT("npc_03");
+    Resident->DisplayName = TEXT("夏音");
+    Resident->Tags.AddUnique(FName("npc_03"));
+    Resident->WanderRadius = 360.0f;
+    Resident->WanderSpeed = 92.0f;
+    Resident->bEnableWander = true;
+    Resident->GetMesh()->SetSkeletalMeshAsset(Mesh);
+    Resident->IdleAnimation = Idle;
+    Resident->WalkAnimation = Walk;
+    Resident->FinishSpawning(Resident->GetActorTransform());
+    UE_LOG(LogTemp, Display,
+        TEXT("[AocietyNPC] Spawned Tripo npc_03 with imported idle/walk animations"));
+}
 }
 
 AAocietyGameMode::AAocietyGameMode()
@@ -135,7 +184,18 @@ void AAocietyGameMode::BeginPlay()
 {
     Super::BeginPlay();
 
-    InitializeFallbackCity();
+    TArray<AActor*> GroveMarkers;
+    UGameplayStatics::GetAllActorsWithTag(this, TEXT("AocietyNightSky"), GroveMarkers);
+    const bool bGroveTown = !GroveMarkers.IsEmpty() && FPackageName::DoesPackageExist(
+        TEXT("/Game/Modular_Rural_Cabin/Meshes/Modular/Wall_8m"));
+    if (!bGroveTown)
+    {
+        InitializeFallbackCity();
+    }
+    else
+    {
+        UE_LOG(LogTemp, Display, TEXT("[AocietyScene] ready source=marketplace"));
+    }
 
     if (UWorld* World = GetWorld())
     {
@@ -154,48 +214,64 @@ void AAocietyGameMode::BeginPlay()
         }
         if (Boundary)
         {
-            Boundary->Configure(
-                FVector2D(-5500.0f, -6500.0f),
-                FVector2D(15000.0f, 8000.0f));
-        }
-
-        if (AAocietyPlayerCharacter* Player = Cast<AAocietyPlayerCharacter>(
-                UGameplayStatics::GetPlayerPawn(World, 0)))
-        {
-            Player->SetActorLocation(
-                FVector(5200.0f, -350.0f, 140.0f),
-                false,
-                nullptr,
-                ETeleportType::TeleportPhysics);
-            if (AController* Controller = Player->GetController())
+            if (bGroveTown)
             {
-                Controller->SetControlRotation(FRotator(0.0f, 0.0f, 0.0f));
+                Boundary->Configure(FVector2D(-4200.0f, -3600.0f), FVector2D(4200.0f, 4200.0f));
             }
-            UE_LOG(
-                LogTemp,
-                Display,
-                TEXT("[AocietyExpansion] player relocated to city approach"));
+            else
+            {
+                Boundary->Configure(FVector2D(-5500.0f, -6500.0f), FVector2D(15000.0f, 8000.0f));
+            }
         }
 
-        if (AAocietyNPCCharacter* Resident = FindResidentNPC(this, TEXT("npc_01")))
+        if (!bGroveTown)
         {
-            Resident->SetActorLocation(
-                FVector(6200.0f, -300.0f, 115.0f),
-                false,
-                nullptr,
-                ETeleportType::TeleportPhysics);
-        }
-        if (AAocietyNPCCharacter* Resident = FindResidentNPC(this, TEXT("npc_02")))
-        {
-            Resident->SetActorLocation(
-                FVector(7000.0f, 450.0f, 115.0f),
-                false,
-                nullptr,
-                ETeleportType::TeleportPhysics);
+            if (AAocietyPlayerCharacter* Player = Cast<AAocietyPlayerCharacter>(
+                    UGameplayStatics::GetPlayerPawn(World, 0)))
+            {
+                Player->SetActorLocation(
+                    FVector(5200.0f, -350.0f, 140.0f),
+                    false,
+                    nullptr,
+                    ETeleportType::TeleportPhysics);
+                if (AController* Controller = Player->GetController())
+                {
+                    Controller->SetControlRotation(FRotator(0.0f, 0.0f, 0.0f));
+                }
+                UE_LOG(
+                    LogTemp,
+                    Display,
+                    TEXT("[AocietyExpansion] player relocated to city approach"));
+            }
+
+            if (AAocietyNPCCharacter* Resident = FindResidentNPC(this, TEXT("npc_01")))
+            {
+                Resident->SetActorLocation(
+                    FVector(6200.0f, -300.0f, 115.0f),
+                    false,
+                    nullptr,
+                    ETeleportType::TeleportPhysics);
+            }
+            if (AAocietyNPCCharacter* Resident = FindResidentNPC(this, TEXT("npc_02")))
+            {
+                Resident->SetActorLocation(
+                    FVector(7000.0f, 450.0f, 115.0f),
+                    false,
+                    nullptr,
+                    ETeleportType::TeleportPhysics);
+            }
         }
     }
 
     InitializeWorldEnvironment();
+    // Defer the streamed Tripo skeletal asset until the world has completed
+    // BeginPlay. This lets the third resident receive its own BeginPlay and
+    // animation initialization after the town is fully ready.
+    TWeakObjectPtr<UWorld> ResidentWorld = GetWorld();
+    GetWorldTimerManager().SetTimerForNextTick([ResidentWorld]()
+    {
+        EnsureTripoResident(ResidentWorld.Get());
+    });
 
     TArray<AActor*> DialogueTriggers;
     UGameplayStatics::GetAllActorsWithTag(
@@ -239,18 +315,6 @@ void AAocietyGameMode::Tick(float DeltaSeconds)
 
 void AAocietyGameMode::InitializeFallbackCity()
 {
-    const FString MarketplaceAsset = FPaths::Combine(
-        FPaths::ProjectContentDir(),
-        TEXT("Modular_Rural_Cabin/Meshes/Modular/Wall_8m2.uasset"));
-    if (IFileManager::Get().FileExists(*MarketplaceAsset))
-    {
-        UE_LOG(
-            LogTemp,
-            Display,
-            TEXT("[AocietyScene] ready source=marketplace"));
-        return;
-    }
-
     UWorld* World = GetWorld();
     UStaticMesh* Cube = LoadObject<UStaticMesh>(
         nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -470,8 +534,12 @@ void AAocietyGameMode::InitializeWorldEnvironment()
         HeightFog = Cast<AExponentialHeightFog>(Fogs[0]);
     }
 
-    for (TActorIterator<AActor> It(World); It; ++It)
+    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
     {
+        if (It->ActorHasTag(TEXT("AocietyNightSky")))
+        {
+            NightSkyActors.Add(*It);
+        }
         TArray<ULightComponent*> Components;
         It->GetComponents<ULightComponent>(Components);
         for (ULightComponent* Component : Components)
@@ -486,37 +554,90 @@ void AAocietyGameMode::InitializeWorldEnvironment()
             OriginalLightIntensities.Add(Component, Component->Intensity);
         }
     }
-    if (NightLights.Num() == 0)
     {
-        const FVector LightLocations[] = {
-            FVector(-980.0f, -260.0f, 420.0f),
-            FVector(720.0f, -180.0f, 420.0f),
-            FVector(-760.0f, 1080.0f, 420.0f),
-            FVector(1120.0f, 1120.0f, 420.0f),
-            FVector(0.0f, 320.0f, 520.0f)};
-        for (const FVector& Location : LightLocations)
+        // Cabin interiors already receive light from their authored emissive
+        // materials.  Do not put large point lights inside them: at night that
+        // turns every room into a blown-out white box.  These are deliberately
+        // small, exterior-only porch pools.
+        const FVector PorchLightLocations[] = {
+            FVector(-1220.0f, -520.0f, 260.0f),
+            FVector(520.0f, -480.0f, 250.0f),
+            FVector(-980.0f, 820.0f, 250.0f),
+            FVector(900.0f, 860.0f, 250.0f)};
+        for (const FVector& Location : PorchLightLocations)
         {
-            APointLight* Actor = World->SpawnActor<APointLight>(
-                APointLight::StaticClass(), Location, FRotator::ZeroRotator);
-            if (!Actor)
+            if (APointLight* Actor = World->SpawnActor<APointLight>(
+                    APointLight::StaticClass(), Location, FRotator::ZeroRotator))
             {
-                continue;
+                UPointLightComponent* Component = Cast<UPointLightComponent>(
+                    Actor->GetLightComponent());
+                if (!Component)
+                {
+                    continue;
+                }
+                Component->SetMobility(EComponentMobility::Movable);
+                Component->SetIntensity(700.0f);
+                Component->SetAttenuationRadius(420.0f);
+                Component->SetLightColor(FLinearColor(1.0f, 0.59f, 0.30f));
+                Component->SetCastShadows(true);
+                NightLights.Add(Component);
+                OriginalLightIntensities.Add(Component, Component->Intensity);
             }
-            UPointLightComponent* Component =
-                Cast<UPointLightComponent>(Actor->GetLightComponent());
-            if (!Component)
+        }
+
+        // A separate road-light layer keeps the paths readable without
+        // bleaching the cabins.  Keep it independent from porch lights so a
+        // future house-art pass can never make the street lights disappear.
+        const FVector RoadLightLocations[] = {
+            FVector(-1500.0f, -1050.0f, 310.0f),
+            FVector(-600.0f, -980.0f, 310.0f),
+            FVector(260.0f, -730.0f, 310.0f),
+            FVector(1120.0f, -360.0f, 310.0f),
+            FVector(-1360.0f, 260.0f, 310.0f),
+            FVector(-300.0f, 410.0f, 310.0f),
+            FVector(620.0f, 520.0f, 310.0f),
+            FVector(1480.0f, 820.0f, 310.0f)};
+        for (const FVector& Location : RoadLightLocations)
+        {
+            if (APointLight* Actor = World->SpawnActor<APointLight>(
+                    APointLight::StaticClass(), Location, FRotator::ZeroRotator))
             {
-                continue;
+                UPointLightComponent* Component = Cast<UPointLightComponent>(
+                    Actor->GetLightComponent());
+                if (!Component)
+                {
+                    continue;
+                }
+                Component->SetMobility(EComponentMobility::Movable);
+                Component->SetIntensity(2100.0f);
+                Component->SetAttenuationRadius(620.0f);
+                Component->SetSourceRadius(12.0f);
+                Component->SetSoftSourceRadius(48.0f);
+                Component->SetLightColor(FLinearColor(1.0f, 0.72f, 0.43f));
+                Component->SetCastShadows(true);
+                NightLights.Add(Component);
+                OriginalLightIntensities.Add(Component, Component->Intensity);
             }
-            Component->SetMobility(EComponentMobility::Movable);
-            Component->SetIntensity(8000.0f);
-            Component->SetAttenuationRadius(1100.0f);
-            Component->SetLightColor(FLinearColor(1.0f, 0.56f, 0.24f));
-            Component->SetCastShadows(true);
-            NightLights.Add(Component);
-            OriginalLightIntensities.Add(Component, Component->Intensity);
         }
     }
+
+    if (FPackageName::DoesPackageExist(TEXT("/DynamicSkySystem/Niagara/Rain/NS_Rain")))
+    {
+        if (UNiagaraSystem* RainSystem = LoadObject<UNiagaraSystem>(
+                nullptr, TEXT("/DynamicSkySystem/Niagara/Rain/NS_Rain.NS_Rain")))
+        {
+            WeatherParticles = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+                World, RainSystem, FVector::ZeroVector, FRotator::ZeroRotator,
+                FVector::OneVector, false, false, ENCPoolMethod::None, false);
+            if (IsValid(WeatherParticles))
+            {
+                WeatherParticles->SetVisibility(false, true);
+                WeatherParticles->SetComponentTickEnabled(false);
+                WeatherParticles->SetAutoActivate(false);
+            }
+        }
+    }
+
     bWorldEnvironmentInitialized = true;
     UE_LOG(
         LogTemp,
@@ -557,25 +678,24 @@ void AAocietyGameMode::UpdateWorldEnvironment(float DeltaSeconds)
     }
 
     const float WeatherLightScale = WeatherState == 0
-        ? 1.0f
-        : WeatherState == 1 ? 0.72f : 0.48f;
-    const float SunAngle =
-        (WorldClockMinutes / 1440.0f) * 360.0f - 90.0f;
-    const float SolarElevation =
-        FMath::Sin(FMath::DegreesToRadians(SunAngle));
+        ? 1.0f : WeatherState == 1 ? 0.78f : 0.62f;
+    const float SunAngle = (WorldClockMinutes / 1440.0f) * 360.0f - 90.0f;
+    const float SolarElevation = FMath::Sin(FMath::DegreesToRadians(SunAngle));
     const bool bNight = SolarElevation < -0.08f;
     const float DayBlend =
         FMath::Clamp((SolarElevation + 0.12f) / 0.45f, 0.0f, 1.0f);
 
     if (SunLight.IsValid())
     {
-        SunLight->SetActorRotation(FRotator(-SunAngle, -35.0f, 0.0f));
-        if (UDirectionalLightComponent* Light =
-                Cast<UDirectionalLightComponent>(
-                    SunLight->GetLightComponent()))
+        // UE directional lights point along local -X; a negative pitch puts the
+        // morning/noon sun toward the authored ground instead of above the sky.
+        const float LightingAngle = bNight ? SunAngle + 180.0f : SunAngle;
+        SunLight->SetActorRotation(FRotator(-LightingAngle, -35.0f, 0.0f));
+        if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(
+                SunLight->GetLightComponent()))
         {
             Light->SetIntensity(
-                FMath::Lerp(0.35f, 4.2f, DayBlend) * WeatherLightScale);
+                FMath::Lerp(1.0f, 4.2f, DayBlend) * WeatherLightScale);
             const FLinearColor DayColor = WeatherState == 0
                 ? FLinearColor(1.0f, 0.88f, 0.68f)
                 : FLinearColor(0.72f, 0.76f, 0.82f);
@@ -589,12 +709,14 @@ void AAocietyGameMode::UpdateWorldEnvironment(float DeltaSeconds)
     {
         USkyLightComponent* Light = SkyLight->GetLightComponent();
         Light->SetIntensity(
-            FMath::Lerp(0.62f, 1.0f, DayBlend)
-            * FMath::Lerp(0.9f, 1.0f, WeatherLightScale));
-        Light->SetLightColor(
-            WeatherState == 0
-                ? FLinearColor::White
-                : FLinearColor(0.62f, 0.68f, 0.76f));
+            FMath::Lerp(1.25f, 1.12f, DayBlend) * FMath::Lerp(0.9f, 1.0f, WeatherLightScale));
+        Light->SetLightColor(WeatherState == 0
+            ? FLinearColor::White
+            : FLinearColor(0.62f, 0.68f, 0.76f));
+        if (FMath::IsNearlyEqual(FMath::Fmod(WorldClockMinutes, 30.0f), 0.0f, 0.2f))
+        {
+            Light->RecaptureSky();
+        }
     }
 
     if (HeightFog.IsValid())
@@ -608,10 +730,41 @@ void AAocietyGameMode::UpdateWorldEnvironment(float DeltaSeconds)
             WeatherFog * 1.35f,
             bNight ? 1.0f : 0.0f);
         Fog->FogHeightFalloff = 0.18f;
-        Fog->SetFogInscatteringColor(
-            bNight
-                ? FLinearColor(0.025f, 0.04f, 0.10f)
-                : FLinearColor(0.72f, 0.82f, 1.0f));
+        const FLinearColor FogColor = bNight
+            ? FLinearColor(0.012f, 0.008f, 0.026f)
+            : FLinearColor(0.72f, 0.82f, 1.0f);
+        Fog->SetFogInscatteringColor(FogColor);
+        Fog->SetDirectionalInscatteringColor(FogColor);
+    }
+
+    // The authored DynamicSkySystem sphere is used only after dusk.  During
+    // the day SkyAtmosphere remains authoritative; at night the sphere gives
+    // us its proper Milky Way texture instead of a procedural blue horizon.
+    for (const TWeakObjectPtr<AActor>& Sky : NightSkyActors)
+    {
+        if (Sky.IsValid() && Sky->IsHidden() == bNight)
+        {
+            Sky->SetActorHiddenInGame(!bNight);
+        }
+    }
+    const bool bRain = WeatherState == 2;
+    if (IsValid(WeatherParticles))
+    {
+        if (APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0))
+        {
+            WeatherParticles->SetWorldLocation(
+                Player->GetActorLocation() + FVector(0.0f, 0.0f, 1200.0f));
+        }
+        if (bRain && !WeatherParticles->IsActive())
+        {
+            WeatherParticles->Activate(true);
+        }
+        else if (!bRain && WeatherParticles->IsActive())
+        {
+            WeatherParticles->DeactivateImmediate();
+        }
+        WeatherParticles->SetVisibility(bRain, true);
+        WeatherParticles->SetComponentTickEnabled(bRain);
     }
     for (const TWeakObjectPtr<ULightComponent>& WeakLight : NightLights)
     {
@@ -621,7 +774,7 @@ void AAocietyGameMode::UpdateWorldEnvironment(float DeltaSeconds)
             Light->SetVisibility(bNight);
             if (Original)
             {
-                Light->SetIntensity(bNight ? *Original : 0.0f);
+                Light->SetIntensity(bNight ? *Original * 1.10f : 0.0f);
             }
         }
     }
@@ -751,34 +904,36 @@ void AAocietyGameMode::StartAmbientNPCConversation()
         return;
     }
 
-    const FString SpeakerId = bAmbientSpeakerIsNpc01 ? TEXT("npc_01") : TEXT("npc_02");
-    const FString ListenerId = bAmbientSpeakerIsNpc01 ? TEXT("npc_02") : TEXT("npc_01");
-    bAmbientSpeakerIsNpc01 = !bAmbientSpeakerIsNpc01;
-
-    AAocietyNPCCharacter* Speaker = FindResidentNPC(this, SpeakerId);
-    AAocietyNPCCharacter* Listener = FindResidentNPC(this, ListenerId);
-    const FString ListenerName = GetResidentDisplayName(this, ListenerId);
-    if (Speaker)
+    TArray<AAocietyNPCCharacter*> Present;
+    for (TActorIterator<AAocietyNPCCharacter> It(GetWorld()); It; ++It)
     {
-        Speaker->ShowThinking();
+        if (It->ActorHasTag(FName(*It->NpcId)) && !AocietyResidents::NameFor(It->NpcId).IsEmpty())
+        {
+            Present.Add(*It);
+        }
     }
-    if (Listener)
+    if (Present.Num() < 2)
     {
-        Listener->ShowListening(
-            Speaker ? Speaker->DisplayName : GetResidentDisplayName(this, SpeakerId),
-            12.0f);
+        return;
     }
-    if (Speaker && Listener)
+    Present.Sort([](const AAocietyNPCCharacter& A, const AAocietyNPCCharacter& B)
     {
-        Speaker->FocusOnActor(Listener, 12.0f);
-        Listener->FocusOnActor(Speaker, 12.0f);
-    }
+        return A.NpcId < B.NpcId;
+    });
+    const int32 Index = AmbientConversationIndex % Present.Num();
+    AmbientConversationIndex = (Index + 1) % Present.Num();
+    AAocietyNPCCharacter* Speaker = Present[Index];
+    AAocietyNPCCharacter* Listener = Present[AmbientConversationIndex];
+    Speaker->ShowThinking();
+    Listener->ShowListening(Speaker->DisplayName, 12.0f);
+    Speaker->FocusOnActor(Listener, 12.0f);
+    Listener->FocusOnActor(Speaker, 12.0f);
 
     Client->RequestNPCDialogue(
-        SpeakerId,
+        Speaker->NpcId,
         FString::Printf(
             TEXT("你正在森林小镇里散步，并遇到了居民 %s。请结合当前环境和你自己的性格，对对方自然说一句简短的话，不要提到你是AI。"),
-            *ListenerName),
+            *Listener->DisplayName),
         TEXT("forest_town"),
-        TEXT("ambient_resident_chat"));
+        TEXT("ambient_resident_chat"), Listener->NpcId);
 }

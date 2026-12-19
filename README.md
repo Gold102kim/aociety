@@ -2,7 +2,9 @@
 
 ## UE5 Aociety 游戏 Demo
 
-仓库同时包含 UE5.8 森林小镇 Demo、DeepSeek 实时居民服务和硬件情感计算接口。游戏内有 Ecy 第三人称角色、两名自主漫游居民、NPC-NPC 对话与玩家按 `E` 交互；居民回复由 `deepseek-v4-flash` 实时生成，失败时明确显示 `source=error`，不会用固定台词冒充模型结果。
+仓库同时包含 UE5.8 森林小镇 Demo、DeepSeek 实时居民服务和硬件情感计算接口。游戏内有 Ecy 第三人称角色、居民漫游、NPC-NPC 对话与玩家按 `E` 交互；居民回复由 `deepseek-v4-flash` 实时生成，失败时明确显示 `source=error`，不会用固定台词冒充模型结果。
+
+[Grove Town 联调指南](docs/grove-town.md) 涵盖六名居民、收件箱里的本地模拟散步、Jetson 事件桥接，以及如何在独立目录组合获授权的小镇资源。Windows 启动器包默认排除本机角色模型。
 
 游戏、后端、Motion Matching、地图和验收说明见 [Aociety UE5 Demo](docs/AOCIETY_UE5_DEMO.md)。主动式情感关怀仍属于硬件端，游戏只提供场景、交互和必要的情绪上下文。
 

@@ -196,7 +196,11 @@ public:
     UFUNCTION(BlueprintCallable, Category="Aociety|NPC")
     void RequestNPCDialogue(const FString& NpcId, const FString& PlayerInput,
                             const FString& District = TEXT(""),
-                            const FString& TopicId = TEXT(""));
+                            const FString& TopicId = TEXT(""),
+                            const FString& AmbientListenerId = TEXT(""));
+
+    void SimulateTownWalk(TFunction<void(const FString&)> OnComplete);
+    bool IsWalkPending() const { return bWalkPending; }
 
     UFUNCTION(BlueprintCallable, Category="Aociety|Conversation")
     TArray<FAocietyConversationEntry> GetConversationHistory(
@@ -256,6 +260,7 @@ private:
     // Random per game lifetime (and identity switch), not an authentication
     // token. Never reuse the persistent inbox namespace as a server history key.
     FString ResidentConversationScope;
+    bool bWalkPending = false;
 
     FTimerHandle Timer_Heartbeat;
     FTimerHandle Timer_Reconnect;

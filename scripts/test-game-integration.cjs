@@ -92,6 +92,17 @@ assert.ok(gameMode.includes('AAocietyWorldBoundary'));
 assert.ok(!/UE_LOG\([\s\S]*?TEXT\("\[Aociety\]\[NPC\][^;]+\*Dialogue\.Message/.test(gameMode),
   'Residents chat text must not be written to diagnostic logs.');
 
+assert.ok(gameMode.includes('!GroveMarkers.IsEmpty()') && gameMode.includes('if (!bGroveTown)'));
+assert.ok(gameMode.includes('Present.Num() < 2') && gameMode.includes('Listener->NpcId'));
+assert.ok(client.includes('TEXT("counterpart_id"), CounterpartId'));
+assert.ok(client.includes('TEXT("/forest/autonomy/tick?once=true")'));
+assert.ok(client.includes('TEXT("X-Aociety-Scope")'));
+assert.ok(client.includes('bWalkPending = false;'));
+const panel = read('ue5_project/Source/Aociety/Private/AocietyConversationWidget.cpp');
+assert.ok(panel.includes('AocietyResidents::Roster') && panel.includes('Client->SimulateTownWalk('));
+const bridge = read('scripts/start_hardware_game_bridge.cmd');
+assert.ok(bridge.includes('--host 127.0.0.1') && bridge.includes('AOCIETY_RESIDENT_PORT=8000'));
+
 const launcher = read('electron/main.ts');
 assert.ok(launcher.includes('startGameServices(config)'));
 assert.ok(launcher.includes('game.service_started'));

@@ -14,7 +14,10 @@ const unrealCandidates = [
   'C:\\Program Files\\Epic Games\\UE_5.8\\Engine\\Binaries\\Win64\\UnrealEditor.exe',
 ].filter(Boolean);
 const unrealEditor = unrealCandidates.find((candidate) => fs.existsSync(candidate));
-const projectFile = path.join(root, 'ue5_project', 'Aociety.uproject');
+const projectRoot = process.argv.includes('--grove-town')
+  ? path.join(root, 'artifacts', 'grove-town-local')
+  : root;
+const projectFile = path.join(projectRoot, 'ue5_project', 'Aociety.uproject');
 const launcherDirectory = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'echoverse-launcher');
 const launcherAiPath = path.join(launcherDirectory, 'ai.json');
 

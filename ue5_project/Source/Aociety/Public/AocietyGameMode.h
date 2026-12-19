@@ -36,13 +36,16 @@ private:
 
     TMap<TWeakObjectPtr<AActor>, double> LastTriggerTimes;
     FTimerHandle AmbientConversationTimer;
-    bool bAmbientSpeakerIsNpc01 = true;
+    int32 AmbientConversationIndex = 0;
 
     float WorldClockMinutes = 8.0f * 60.0f;
     float WorldDayLengthSeconds = 600.0f;
     float WeatherElapsedSeconds = 0.0f;
     int32 WeatherState = 0;
     bool bWorldEnvironmentInitialized = false;
+    UPROPERTY(Transient)
+    TObjectPtr<class UNiagaraComponent> WeatherParticles;
+    TArray<TWeakObjectPtr<AActor>> NightSkyActors;
     TWeakObjectPtr<class ADirectionalLight> SunLight;
     TWeakObjectPtr<class ASkyLight> SkyLight;
     TWeakObjectPtr<class AExponentialHeightFog> HeightFog;

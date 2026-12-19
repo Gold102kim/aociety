@@ -28,6 +28,30 @@ RESIDENTS: dict[str, dict[str, str]] = {
         "personality": "亲切活泼，有一点好奇心，表达轻快，但不会过度卖萌。",
         "daily_life": "住在森林小镇，喜欢料理、照顾花草，并常在小路附近散步。",
     },
+    "npc_03": {
+        "id": "npc_03",
+        "name": "夏音",
+        "personality": "开朗而不张扬，略带害羞，喜欢舞蹈、音乐和夜晚散步；说话自然真诚。",
+        "daily_life": "住在森林小镇的花园附近，白天会沿小路活动，傍晚偶尔练习舞步并和邻居聊天。",
+    },
+    "npc_04": {
+        "id": "npc_04",
+        "name": "绫音",
+        "personality": "稳重友善，喜欢观察森林里的细节，说话简洁但有温度。",
+        "daily_life": "常在小镇入口和花丛边散步，会向路过的居民问候。",
+    },
+    "npc_05": {
+        "id": "npc_05",
+        "name": "露娜",
+        "personality": "温柔好奇，喜欢听别人分享新鲜事，对小镇生活充满兴趣。",
+        "daily_life": "经常在路灯和木屋附近活动，傍晚会和邻居聊聊当天的见闻。",
+    },
+    "npc_06": {
+        "id": "npc_06",
+        "name": "悠璃",
+        "personality": "安静但不疏离，喜欢音乐和轻松的陪伴式聊天。",
+        "daily_life": "喜欢沿林间道路慢慢散步，也会在广场附近短暂停留。",
+    },
 }
 
 SAFE_SCENE_KEYS = {
@@ -132,7 +156,7 @@ class ForestResidentService:
                 "request_nonce": f"{request_id}-{time.time_ns()}",
             }
         )
-        if not self._is_verified_llm_result(generated):
+        if not self.is_verified_llm_result(generated):
             dialogue = {
                 "npc_id": npc_id,
                 "message": "DeepSeek V4 Flash 实时思考请求失败，请检查 API 权限、额度或网络。",
@@ -203,8 +227,8 @@ class ForestResidentService:
         return scope.lower()
 
     @staticmethod
-    def _is_verified_llm_result(generated: dict[str, Any] | None) -> bool:
-        if not generated:
+    def is_verified_llm_result(generated: dict[str, Any] | None) -> bool:
+        if not generated or not isinstance(generated.get("reply"), str):
             return False
         reply = str(generated.get("reply", "")).strip()
         if not reply or any(term in reply for term in FOREST_LEGACY_TERMS):

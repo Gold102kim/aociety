@@ -3,10 +3,7 @@ allowBuilds:
   electron-winstaller: false
   esbuild: true
 
-# Security patches verified against official npm metadata (2026-10-14;
-# undici 6 refreshed on 2026-10-27).
-# Normal and targeted compatible-range updates left these vulnerable versions
-# selected; pin only the affected families, without upgrading their major APIs.
+# Keep transitive security updates scoped to their affected dependency families.
 overrides:
   # concurrently 10.0.3 pins the vulnerable shell-quote release exactly.
   "concurrently@10.0.3>shell-quote": "1.11.0"
@@ -19,7 +16,12 @@ overrides:
   # Builder/download tooling: cached-response disclosure and parser/DoS fixes.
   "http-cache-semantics@4": "4.3.0"
   "js-yaml@4": "4.3.2"
-  "tar@7": "7.5.21"
+  # tar 8 requires Node 22+. This launcher builds on Node 24.
+  "tar@7": "8.0.2"
+  "cross-spawn@7": "7.1.1"
+  "semver@5": "5.7.3"
+  "semver@6": "6.3.2"
+  "semver@7": "7.8.6"
   # Node-gyp uses undici 6; retain the normally updated undici 7 family.
   "undici@6": "6.29.1"
   # Patched dependencies in the wait-on development toolchain.

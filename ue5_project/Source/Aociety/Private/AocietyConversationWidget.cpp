@@ -3,6 +3,7 @@
 #include "AocietyConversationWidget.h"
 
 #include "AocietyNPCCharacter.h"
+#include "AocietyResidents.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
@@ -18,6 +19,20 @@
 
 TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
 {
+    TSharedRef<SHorizontalBox> Residents = SNew(SHorizontalBox);
+    for (const auto& Resident : AocietyResidents::Roster)
+    {
+        Residents->AddSlot().AutoWidth().Padding(0.0f, 0.0f, 8.0f, 0.0f)
+        [
+            SNew(SButton)
+            .Text(FText::FromString(Resident.Name))
+            .OnClicked_Lambda([WeakThis = TWeakObjectPtr<UAocietyConversationWidget>(this), Resident]()
+            {
+                if (WeakThis.IsValid()) WeakThis->SelectResident(Resident.Id, Resident.Name);
+                return FReply::Handled();
+            })
+        ];
+    }
     return SNew(SOverlay)
         + SOverlay::Slot()
         .HAlign(HAlign_Center)
@@ -61,18 +76,16 @@ TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot()
                         .AutoWidth()
-                        .Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
                         [
-                            SNew(SButton)
-                            .Text(FText::FromString(TEXT("林汐")))
-                            .OnClicked_UObject(this, &UAocietyConversationWidget::HandleLinxiClicked)
+                            Residents
                         ]
                         + SHorizontalBox::Slot()
                         .AutoWidth()
                         [
                             SNew(SButton)
-                            .Text(FText::FromString(TEXT("小樱")))
-                            .OnClicked_UObject(this, &UAocietyConversationWidget::HandleSakuraClicked)
+                            .Text(FText::FromString(TEXT("模拟散步")))
+                            .ToolTipText(FText::FromString(TEXT("本地生成一条小镇见闻，保存到相关居民的会话。")))
+                            .OnClicked_UObject(this, &UAocietyConversationWidget::HandleWalkClicked)
                         ]
                         + SHorizontalBox::Slot()
                         .FillWidth(1.0f)
@@ -80,7 +93,7 @@ TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
                         .VAlign(VAlign_Center)
                         [
                             SNew(STextBlock)
-                            .Text(FText::FromString(TEXT("I 打开收件箱 · E 与附近居民交谈 · Enter 发送")))
+                            .Text(FText::FromString(TEXT("E 交谈 · Enter 发送")))
                             .ColorAndOpacity(FLinearColor(0.55f, 0.64f, 0.76f, 1.0f))
                             .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13))
                         ]
@@ -200,15 +213,32 @@ FReply UAocietyConversationWidget::HandleCloseClicked()
     return FReply::Handled();
 }
 
-FReply UAocietyConversationWidget::HandleLinxiClicked()
+FReply UAocietyConversationWidget::HandleWalkClicked()
 {
-    SelectResident(TEXT("npc_01"), TEXT("林汐"));
-    return FReply::Handled();
-}
-
-FReply UAocietyConversationWidget::HandleSakuraClicked()
-{
-    SelectResident(TEXT("npc_02"), TEXT("小樱"));
+    UAocietyClientSubsystem* Client = ClientSubsystem.Get();
+    if (!Client || Client->IsWalkPending() || !HeaderText.IsValid()) return FReply::Handled();
+    HeaderText->SetText(FText::FromString(TEXT("正在模拟小镇散步…")));
+    Client->SimulateTownWalk([WeakThis = TWeakObjectPtr<UAocietyConversationWidget>(this),
+                              Previous = CurrentNpcId](const FString& Id)
+    {
+        auto* Panel = WeakThis.Get();
+        if (!Panel || !Panel->IsPanelOpen() || !Panel->HeaderText.IsValid()
+            || Panel->CurrentNpcId != Previous) return;
+        if (Id.IsEmpty())
+        {
+            Panel->HeaderText->SetText(FText::FromString(TEXT("模拟失败，请检查本地居民服务后重试")));
+        }
+        else if (Panel->InputBox.IsValid() && !Panel->InputBox->GetText().IsEmpty())
+        {
+            Panel->HeaderText->SetText(FText::FromString(FString::Printf(
+                TEXT("正在与%s交谈 · 新见闻已存入%s的会话"),
+                *Panel->CurrentDisplayName, *AocietyResidents::NameFor(Id))));
+        }
+        else
+        {
+            Panel->SelectResident(Id, AocietyResidents::NameFor(Id));
+        }
+    });
     return FReply::Handled();
 }
 
@@ -259,11 +289,10 @@ void UAocietyConversationWidget::RefreshHistory()
     FString Transcript;
     for (const FAocietyConversationEntry& Entry : History)
     {
-        const FString SenderName = Entry.bFromPlayer
-            ? TEXT("你")
-            : (Entry.Sender == TEXT("npc_01") ? TEXT("林汐")
-                : Entry.Sender == TEXT("npc_02") ? TEXT("小樱")
-                : CurrentDisplayName);
+        FString SenderName = AocietyResidents::NameFor(Entry.Sender);
+        if (Entry.bFromPlayer) SenderName = TEXT("你");
+        else if (Entry.Sender == TEXT("ecy")) SenderName = TEXT("Ecy");
+        else if (SenderName.IsEmpty()) SenderName = CurrentDisplayName;
         const FString Time = Entry.Timestamp.Len() >= 16
             ? Entry.Timestamp.Mid(11, 5)
             : TEXT("--:--");

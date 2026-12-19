@@ -65,6 +65,8 @@ async function send(page, text) {
     const isolation = await application.evaluate(({ app, BrowserWindow }) => {
       global.__representativeWindow = BrowserWindow.getAllWindows()[0];
       global.__representativeWindow.hide();
+      // Keep desktop pointer traffic out of the hidden Playwright test window.
+      global.__representativeWindow.setIgnoreMouseEvents(true);
       return { packaged: app.isPackaged, userData: app.getPath('userData'), appPath: app.getAppPath() };
     });
     assert.equal(isolation.packaged, true);

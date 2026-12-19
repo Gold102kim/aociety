@@ -32,6 +32,7 @@ public class Aociety : ModuleRules
             "BlendStack",
             "IKRig",
             "AnimationWarpingRuntime",
+            "NavigationSystem",
             "OpenCV",
             "OpenCVHelper",
             "Niagara"
