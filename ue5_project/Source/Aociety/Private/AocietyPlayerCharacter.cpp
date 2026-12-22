@@ -4,8 +4,7 @@
 #include "AocietyClientSubsystem.h"
 #include "AocietyConversationWidget.h"
 #include "AocietyPauseMenuWidget.h"
-#include "AocietyEcyRetargetAnimInstance.h"
-#include "AocietyMotionMatchingAnimInstance.h"
+#include "AocietyIvoryAnimInstance.h"
 #include "AocietyNPCCharacter.h"
 
 #include "Camera/CameraComponent.h"
@@ -24,13 +23,13 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 #include "UObject/ConstructorHelpers.h"
-#include "PoseSearch/PoseSearchDatabase.h"
-#include "Retargeter/IKRetargeter.h"
+#include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInterface.h"
 
 AAocietyPlayerCharacter::AAocietyPlayerCharacter()
 {
     PrimaryActorTick.bCanEverTick = true;
-    GetCapsuleComponent()->InitCapsuleSize(42.0f, 88.0f);
+    GetCapsuleComponent()->InitCapsuleSize(23.0f, 80.0f);
 
     bUseControllerRotationPitch = false;
     bUseControllerRotationYaw = false;
@@ -45,8 +44,8 @@ AAocietyPlayerCharacter::AAocietyPlayerCharacter()
 
     CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
     CameraBoom->SetupAttachment(RootComponent);
-    CameraBoom->SetRelativeLocation(FVector(0.0f, 0.0f, 105.0f));
-    CameraBoom->TargetArmLength = 360.0f;
+    CameraBoom->SetRelativeLocation(FVector(0.0f, 0.0f, 53.0f));
+    CameraBoom->TargetArmLength = 308.0f;
     CameraBoom->SocketOffset = FVector(0.0f, 0.0f, 20.0f);
     CameraBoom->bUsePawnControlRotation = true;
     CameraBoom->bDoCollisionTest = true;
@@ -58,50 +57,54 @@ AAocietyPlayerCharacter::AAocietyPlayerCharacter()
     FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
     FollowCamera->bUsePawnControlRotation = false;
 
-    MotionDriverMesh = CreateDefaultSubobject<USkeletalMeshComponent>(
-        TEXT("MotionMatchingDriver"));
-    MotionDriverMesh->SetupAttachment(GetCapsuleComponent());
-    MotionDriverMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -88.0f));
-    MotionDriverMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-    MotionDriverMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    MotionDriverMesh->SetGenerateOverlapEvents(false);
-    MotionDriverMesh->SetReceivesDecals(false);
-    MotionDriverMesh->SetHiddenInGame(true);
-    MotionDriverMesh->SetVisibility(false, true);
-    MotionDriverMesh->SetCastShadow(false);
-    MotionDriverMesh->VisibilityBasedAnimTickOption =
-        EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-
-    GetMesh()->SetReceivesDecals(false);
-
-    static ConstructorHelpers::FObjectFinder<USkeletalMesh> EcyMesh(
-        TEXT("/Game/Aociety/Characters/Ecy/SK_Ecy.SK_Ecy"));
-    if (EcyMesh.Succeeded())
+    static ConstructorHelpers::FObjectFinder<USkeletalMesh> Ivory(
+        TEXT("/Game/Aociety/Characters/Studio/SK_Ivory.SK_Ivory"));
+    if (Ivory.Succeeded())
     {
-        GetMesh()->SetSkeletalMeshAsset(EcyMesh.Object);
-        GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -88.0f));
-        GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-        GetMesh()->SetRelativeScale3D(FVector(1.55f));
-        GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-        GetMesh()->SetAnimInstanceClass(
-            UAocietyEcyRetargetAnimInstance::StaticClass());
-        GetMesh()->VisibilityBasedAnimTickOption =
-            EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-        GetMesh()->bComponentUseFixedSkelBounds = true;
-        GetMesh()->SetBoundsScale(1.5f);
-        GetMesh()->SetTeleportDistanceThreshold(140.0f);
-        GetMesh()->SetTeleportRotationThreshold(75.0f);
-        GetMesh()->AddTickPrerequisiteComponent(MotionDriverMesh);
-    }
+        USkeletalMeshComponent* Body = GetMesh();
+        Body->SetSkeletalMeshAsset(Ivory.Object);
+        Body->SetRelativeLocation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() - 2.f));
+        Body->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+        Body->SetAnimInstanceClass(UAocietyIvoryAnimInstance::StaticClass());
+        Body->SetReceivesDecals(false);
+        Body->bComponentUseFixedSkelBounds = true;
+        Body->SetBoundsScale(1.6f);
 
+        // The studio viewport uses fixed exposure. In town retain fabric detail in
+        // sunlight, receive shadows and leave the hidden alternate sections alone.
+        static ConstructorHelpers::FObjectFinder<UMaterialInterface> Town(
+            TEXT("/Game/Aociety/Characters/Studio/M_IvoryTown.M_IvoryTown"));
+        static ConstructorHelpers::FObjectFinder<UMaterialInterface> Hair(
+            TEXT("/Game/Aociety/Characters/Studio/MI_IvoryTownSilk.MI_IvoryTownSilk"));
+        static ConstructorHelpers::FObjectFinder<UMaterialInterface> Design(
+            TEXT("/Game/Aociety/Characters/Studio/MI_IvoryTownDesign.MI_IvoryTownDesign"));
+        static ConstructorHelpers::FObjectFinder<UMaterialInterface> Knit(
+            TEXT("/Game/Aociety/Characters/Studio/MI_IvoryTownKnit.MI_IvoryTownKnit"));
+        for (FName Slot : Body->GetMaterialSlotNames())
+        {
+            if (Slot == TEXT("Studio_Silk") || Slot == TEXT("Studio_Pony_Silk"))
+                Body->SetMaterialByName(Slot, Hair.Object);
+            else if (Slot == TEXT("Studio_Design"))
+                Body->SetMaterialByName(Slot, Design.Object);
+            else if (Slot == TEXT("Studio_Knit"))
+                Body->SetMaterialByName(Slot, Knit.Object);
+            else if (Slot == TEXT("Studio_Tint") || Slot == TEXT("Studio_Iris")
+                || Slot == TEXT("Studio_Pony_Tint") || Slot == TEXT("Studio_Ribbon") || Slot == TEXT("Studio_Pleated"))
+                Body->SetMaterialByName(Slot, Town.Object);
+        }
+    }
 }
 
 void AAocietyPlayerCharacter::BeginPlay()
 {
     Super::BeginPlay();
 
-    GetMesh()->SetReceivesDecals(false);
-    MotionDriverMesh->SetReceivesDecals(false);
+    // Hide the alternate hairstyle and outfit even while their shaders stream in.
+    for (const FName SlotName : {FName(TEXT("Studio_Bun_Silk")), FName(TEXT("Studio_Bun_Tint")), FName(TEXT("Studio_Petal"))})
+    {
+        const int32 Slot = GetMesh()->GetMaterialIndex(SlotName);
+        if (Slot != INDEX_NONE) GetMesh()->ShowMaterialSection(Slot, Slot, false, 0);
+    }
 
     const bool bRuntimeAuditRequested =
         FParse::Param(FCommandLine::Get(), TEXT("AocietyRuntimeAudit"));
@@ -119,35 +122,6 @@ void AAocietyPlayerCharacter::BeginPlay()
             World ? static_cast<int32>(World->WorldType) : -1);
     }
 
-    USkeletalMesh* MannyDriverAsset = LoadObject<USkeletalMesh>(
-        nullptr,
-        TEXT("/Game/Aociety/MotionMatching/SKM_Manny_Aociety.SKM_Manny_Aociety"));
-    MotionDatabase = LoadObject<UPoseSearchDatabase>(
-        nullptr,
-        TEXT("/Game/Aociety/MotionMatching/PSDB_EcyLocomotion.PSDB_EcyLocomotion"));
-    EcyRetargeter = LoadObject<UIKRetargeter>(
-        nullptr,
-        TEXT("/Game/Aociety/MotionMatching/RTG_MannyToEcy.RTG_MannyToEcy"));
-    MotionDriverMesh->SetSkeletalMeshAsset(MannyDriverAsset);
-    MotionDriverMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-    MotionDriverMesh->SetAnimInstanceClass(
-        UAocietyMotionMatchingAnimInstance::StaticClass());
-    MotionDriverMesh->InitAnim(true);
-    GetMesh()->InitAnim(true);
-
-    UAocietyMotionMatchingAnimInstance* MotionInstance =
-        Cast<UAocietyMotionMatchingAnimInstance>(
-            MotionDriverMesh->GetAnimInstance());
-    if (MotionInstance)
-    {
-        MotionInstance->ConfigureDatabase(MotionDatabase);
-    }
-
-    UAocietyEcyRetargetAnimInstance* EcyInstance =
-        Cast<UAocietyEcyRetargetAnimInstance>(GetMesh()->GetAnimInstance());
-    const bool bRetargetReady = EcyInstance
-        && EcyInstance->ConfigureRetarget(EcyRetargeter, MotionDriverMesh);
-
     ConversationWidget = CreateWidget<UAocietyConversationWidget>(
         GetWorld(), UAocietyConversationWidget::StaticClass());
     if (ConversationWidget)
@@ -164,36 +138,13 @@ void AAocietyPlayerCharacter::BeginPlay()
         PauseMenuWidget->SetVisibility(ESlateVisibility::Collapsed);
     }
 
-    PreviousActorLocation = GetActorLocation();
-    bHasPreviousActorLocation = true;
-
-    UE_LOG(
-        LogTemp,
-        Display,
-        TEXT("[AocietyMotionMatching] initialized driver=%s database=%s indexed_poses=%d retargeter=%s retarget_ready=%s"),
-        *GetNameSafe(MotionDriverMesh->GetSkeletalMeshAsset()),
-        *GetNameSafe(MotionDatabase),
-        MotionInstance ? MotionInstance->GetIndexedPoseCount() : 0,
-        *GetNameSafe(EcyRetargeter),
-        bRetargetReady ? TEXT("true") : TEXT("false"));
+    UE_LOG(LogTemp, Display, TEXT("[AocietyPlayer] mesh=%s animation=%s"),
+        *GetNameSafe(GetMesh()->GetSkeletalMeshAsset()), *GetNameSafe(GetMesh()->GetAnimInstance()));
 }
 
 void AAocietyPlayerCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-
-    const FVector CurrentActorLocation = GetActorLocation();
-    if (bHasPreviousActorLocation
-        && FVector::DistSquared(CurrentActorLocation, PreviousActorLocation)
-            > FMath::Square(140.0f))
-    {
-        if (UAnimInstance* EcyAnimInstance = GetMesh()->GetAnimInstance())
-        {
-            EcyAnimInstance->ResetDynamics(ETeleportType::ResetPhysics);
-        }
-    }
-    PreviousActorLocation = CurrentActorLocation;
-    bHasPreviousActorLocation = true;
 
     if (!bInitialCameraPitchApplied && Controller)
     {
@@ -207,37 +158,6 @@ void AAocietyPlayerCharacter::Tick(float DeltaSeconds)
     {
         RunRuntimeAudit(DeltaSeconds);
     }
-
-    MotionEvidenceAccumulator += DeltaSeconds;
-    if (MotionEvidenceAccumulator >= 1.0f)
-    {
-        MotionEvidenceAccumulator = 0.0f;
-        UAocietyMotionMatchingAnimInstance* MotionInstance =
-            Cast<UAocietyMotionMatchingAnimInstance>(
-                MotionDriverMesh->GetAnimInstance());
-        UAocietyEcyRetargetAnimInstance* EcyInstance =
-            Cast<UAocietyEcyRetargetAnimInstance>(GetMesh()->GetAnimInstance());
-        const FVector LeftFootLocation = GetMesh()->GetSocketTransform(
-            TEXT("foot_L_143"),
-            RTS_Component).GetLocation();
-        const float LeftFootDelta = bHasPreviousLeftFootLocation
-            ? FVector::Distance(PreviousLeftFootLocation, LeftFootLocation)
-            : 0.0f;
-        PreviousLeftFootLocation = LeftFootLocation;
-        bHasPreviousLeftFootLocation = true;
-
-        if (MotionInstance && EcyInstance)
-        {
-            UE_LOG(
-                LogTemp,
-                Display,
-                TEXT("[AocietyMotionMatching] speed=%.1f foot_delta=%.2f motion=(%s) ecy=(%s)"),
-                GetVelocity().Size2D(),
-                LeftFootDelta,
-                *MotionInstance->GetMotionMatchingState(),
-                *EcyInstance->GetRetargetState());
-        }
-    }
 }
 
 void AAocietyPlayerCharacter::RunRuntimeAudit(float DeltaSeconds)
@@ -247,7 +167,7 @@ void AAocietyPlayerCharacter::RunRuntimeAudit(float DeltaSeconds)
     if (!bRuntimeAuditIdleCaptured && RuntimeAuditElapsed >= 2.0f)
     {
         bRuntimeAuditIdleCaptured = true;
-        CaptureRuntimeAuditScreenshot(TEXT("01_ecy_idle_mm.png"));
+        CaptureRuntimeAuditScreenshot(TEXT("01_ivory_idle.png"));
     }
 
     if (RuntimeAuditElapsed >= 2.5f && RuntimeAuditElapsed < 6.0f)
@@ -258,7 +178,7 @@ void AAocietyPlayerCharacter::RunRuntimeAudit(float DeltaSeconds)
     if (!bRuntimeAuditWalkCaptured && RuntimeAuditElapsed >= 4.5f)
     {
         bRuntimeAuditWalkCaptured = true;
-        CaptureRuntimeAuditScreenshot(TEXT("02_ecy_walk_mm.png"));
+        CaptureRuntimeAuditScreenshot(TEXT("02_ivory_run.png"));
     }
 
     if (!bRuntimeAuditJumpStarted && RuntimeAuditElapsed >= 6.5f)
@@ -270,7 +190,7 @@ void AAocietyPlayerCharacter::RunRuntimeAudit(float DeltaSeconds)
     if (!bRuntimeAuditJumpCaptured && RuntimeAuditElapsed >= 6.9f)
     {
         bRuntimeAuditJumpCaptured = true;
-        CaptureRuntimeAuditScreenshot(TEXT("05_ecy_jump_land.png"));
+        CaptureRuntimeAuditScreenshot(TEXT("05_ivory_jump.png"));
     }
 
     if (!bRuntimeAuditFinalCaptured && RuntimeAuditElapsed >= 9.0f)
@@ -285,10 +205,10 @@ void AAocietyPlayerCharacter::RunRuntimeAudit(float DeltaSeconds)
             *Bounds.Origin.ToCompactString(),
             *Bounds.BoxExtent.ToCompactString(),
             Bounds.SphereRadius,
-            *GetMesh()->GetSocketLocation(TEXT("hips_217")).ToCompactString(),
-            *GetMesh()->GetSocketLocation(TEXT("foot_L_143")).ToCompactString(),
+            *GetMesh()->GetSocketLocation(TEXT("pelvis")).ToCompactString(),
+            *GetMesh()->GetSocketLocation(TEXT("foot_l")).ToCompactString(),
             *GetVelocity().ToCompactString());
-        CaptureRuntimeAuditScreenshot(TEXT("06_animdynamics.png"));
+        CaptureRuntimeAuditScreenshot(TEXT("06_ivory_landed.png"));
     }
 
     if (!bRuntimeAuditNPCViewSet && RuntimeAuditElapsed >= 10.0f)
@@ -444,6 +364,9 @@ void AAocietyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
         TEXT("CloseConversation"), IE_Pressed, this,
         &AAocietyPlayerCharacter::HandleEscape);
     EscapeBinding.bExecuteWhenPaused = true;
+    // Escape ends Play In Editor, so provide an alternative in-game shortcut.
+    PlayerInputComponent->BindAction(TEXT("PauseMenu"), IE_Pressed, this,
+        &AAocietyPlayerCharacter::TogglePauseMenu).bExecuteWhenPaused = true;
 }
 
 void AAocietyPlayerCharacter::SetNearbyNPC(AAocietyNPCCharacter* NPC)
@@ -539,13 +462,18 @@ void AAocietyPlayerCharacter::HandleEscape()
         ConversationWidget->ClosePanel();
         return;
     }
-    if (!PauseMenuWidget)
+    TogglePauseMenu();
+}
+
+void AAocietyPlayerCharacter::TogglePauseMenu()
+{
+    if (!PauseMenuWidget || (ConversationWidget && ConversationWidget->IsPanelOpen()))
     {
         return;
     }
     if (PauseMenuWidget->IsMenuOpen())
     {
-        PauseMenuWidget->Close();
+        PauseMenuWidget->NavigateBack();
     }
     else
     {

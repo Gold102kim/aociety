@@ -15,6 +15,7 @@
 // 需要 OpenCV UE Plugin
 #include "PreOpenCVHeaders.h"
 #include "opencv2/opencv.hpp"
+#include "PostOpenCVHeaders.h"
 #endif
 
 UCameraCaptureComponent::UCameraCaptureComponent()

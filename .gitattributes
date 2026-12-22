@@ -4,3 +4,8 @@ ue5_project/Content/Modular_Rural_Cabin/** filter=lfs diff=lfs merge=lfs -text
 ue5_project/Plugins/DynamicSkySystem/Content/** filter=lfs diff=lfs merge=lfs -text
 ue5_project/Content/TripoModels/** filter=lfs diff=lfs merge=lfs -text
 SourceAssets/AssetLibrary/** filter=lfs diff=lfs merge=lfs -text
+SourceAssets/Characters/Studio/*.blend filter=lfs diff=lfs merge=lfs -text
+SourceAssets/Characters/Studio/*.fbx filter=lfs diff=lfs merge=lfs -text
+SourceAssets/Characters/Studio/*.glb filter=lfs diff=lfs merge=lfs -text
+SourceAssets/Characters/Studio/*.mp4 filter=lfs diff=lfs merge=lfs -text
+ue5_project/Content/Aociety/Characters/Studio/*.uasset filter=lfs diff=lfs merge=lfs -text
