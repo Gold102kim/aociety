@@ -10,6 +10,7 @@
 #include "Components/LightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -27,6 +28,12 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
+#include "UnrealClient.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Engine/PostProcessVolume.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "GameFramework/PlayerController.h"
 
 namespace
 {
@@ -134,6 +141,7 @@ void AAocietyGameMode::BeginPlay()
 {
     Super::BeginPlay();
 
+    bTwilightBay = UGameplayStatics::GetCurrentLevelName(this, true) == TEXT("Aociety_TwilightBay");
     if (UWorld* World = GetWorld())
     {
         if (!World->GetAuthGameMode())
@@ -153,13 +161,44 @@ void AAocietyGameMode::BeginPlay()
         }
         if (Boundary)
         {
-            // Authored cabin diorama and plaza occupy this rectangle; the generous
-            // margin prevents edge falls without clipping the town paths.
-            Boundary->Configure(FVector2D(-4200.0f, -3600.0f), FVector2D(4200.0f, 4200.0f));
+            if (bTwilightBay)
+            {
+                // Include the descending trail and the entire pier below town elevation.
+                Boundary->Configure(FVector2D(-4200.f, -5900.f), FVector2D(19700.f, 6100.f), -1800.f, 4000.f);
+            }
+            else
+            {
+                Boundary->Configure(FVector2D(-4200.0f, -3600.0f), FVector2D(4200.0f, 4200.0f));
+            }
         }
     }
 
-    InitializeWorldEnvironment();
+    // The bay has a dedicated sunset rig and local Niagara effects.
+    if (!bTwilightBay)
+    {
+        InitializeWorldEnvironment();
+    }
+    else
+    {
+        InitializeBayLighting();
+    }
+#if !UE_BUILD_SHIPPING
+    bBayWalkTest = bTwilightBay && GetWorld()->WorldType == EWorldType::Game
+        && FParse::Param(FCommandLine::Get(), TEXT("AocietyBayWalkTest"));
+    bBayTimeStudy = bTwilightBay && GetWorld()->WorldType == EWorldType::Game
+        && FParse::Param(FCommandLine::Get(), TEXT("BayTimeStudy"));
+    if (bBayTimeStudy)
+    {
+        WorldDayLengthSeconds = 0.f;
+        WorldClockMinutes = 5.5f * 60.f;
+        UpdateBayLighting(0.f);
+    }
+    if (bBayWalkTest || bBayTimeStudy)
+    {
+        SetActorTickInterval(0.f);
+        bCaptureBayFrames = FParse::Param(FCommandLine::Get(), TEXT("BayCapture"));
+    }
+#endif
     // Defer the streamed Tripo skeletal asset until the world has completed
     // BeginPlay. This lets the third resident receive its own BeginPlay and
     // animation initialization after the town is fully ready.
@@ -206,7 +245,192 @@ void AAocietyGameMode::BeginPlay()
 void AAocietyGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (bTwilightBay)
+    {
+        if (!bBayTimeStudy) UpdateBayLighting(DeltaSeconds);
+        UpdateBayWalk(DeltaSeconds);
+        return;
+    }
     UpdateWorldEnvironment(DeltaSeconds);
+}
+
+void AAocietyGameMode::InitializeBayLighting()
+{
+    float Hour = 17.32f;
+    FParse::Value(FCommandLine::Get(), TEXT("AocietyStartHour="), Hour);
+    WorldClockMinutes = FMath::Fmod(FMath::Max(Hour, 0.f), 24.f) * 60.f;
+    WorldDayLengthSeconds = 1800.f;
+    FParse::Value(FCommandLine::Get(), TEXT("BayDaySeconds="), WorldDayLengthSeconds);
+    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+    {
+        AActor* A = *It;
+        if (A->ActorHasTag(TEXT("Bay_EnvSun"))) SunLight = Cast<ADirectionalLight>(A);
+        else if (A->ActorHasTag(TEXT("Bay_Moon"))) BayMoon = A;
+        else if (A->ActorHasTag(TEXT("Bay_EnvFill")))
+        {
+            SkyLight = Cast<ASkyLight>(A);
+            if (USkyLightComponent* Sky = A->FindComponentByClass<USkyLightComponent>())
+            {
+                Sky->SetRealTimeCapture(true);
+            }
+        }
+        else if (A->ActorHasTag(TEXT("Bay_EnvTone"))) BayTone = A;
+        else if (A->ActorHasTag(TEXT("Bay_DockGlow")) || A->ActorHasTag(TEXT("Bay_WalkGlow"))
+            || A->ActorHasTag(TEXT("Bay_CabinGlow")) || A->ActorHasTag(TEXT("Bay_Prism")) || A->ActorHasTag(TEXT("Bay_Porch")))
+        {
+            if (UPointLightComponent* Light = A->FindComponentByClass<UPointLightComponent>())
+            {
+                NightLights.Add(Light);
+                OriginalLightIntensities.Add(Light, Light->Intensity);
+            }
+        }
+        else if (A->ActorHasTag(TEXT("Bay_BeaconLens")) || A->ActorHasTag(TEXT("Bay_PierFlame")) || A->ActorHasTag(TEXT("Bay_Avenue")))
+        {
+            if (UStaticMeshComponent* Mesh = A->FindComponentByClass<UStaticMeshComponent>())
+            {
+                const int32 Slot = A->ActorHasTag(TEXT("Bay_Avenue")) ? 2 : 0;
+                if (UMaterialInstanceDynamic* Lens = Mesh->CreateDynamicMaterialInstance(Slot)) BayLenses.Add(Lens);
+            }
+        }
+    }
+    for (TActorIterator<ASkyAtmosphere> It(GetWorld()); It; ++It)
+    {
+        BayAtmosphere = It->FindComponentByClass<USkyAtmosphereComponent>();
+        if (BayAtmosphere.IsValid()) break;
+    }
+    UpdateBayLighting(0.f);
+    UE_LOG(LogTemp, Display, TEXT("TwilightBay hour=%.2f lights=%d lenses=%d sun=%d sky=%d"), Hour, NightLights.Num(), BayLenses.Num(), SunLight.IsValid(), SkyLight.IsValid());
+}
+
+void AAocietyGameMode::UpdateBayLighting(float DeltaSeconds)
+{
+    if (WorldDayLengthSeconds > 0.f)
+        WorldClockMinutes = FMath::Fmod(WorldClockMinutes + DeltaSeconds * 1440.f / WorldDayLengthSeconds, 1440.f);
+    const float Phase = WorldClockMinutes * PI / 720.f;
+    const float Elevation = -FMath::Cos(Phase) * 56.f;
+    const float Azimuth = WorldClockMinutes * .25f - 75.f;
+    const float Day = FMath::SmoothStep(-4.f, 6.f, Elevation);
+    const float Noon = FMath::SmoothStep(3.f, 45.f, Elevation);
+    const float Dusk = 1.f - FMath::SmoothStep(-1.f, 13.f, Elevation);
+    // Tint only the scattered light at low solar angles. Keep daylight neutral.
+    const float Twilight = 1.f - FMath::SmoothStep(1.f, 16.f, FMath::Abs(Elevation - 3.f));
+    if (USkyAtmosphereComponent* Atmosphere = BayAtmosphere.Get())
+    {
+        const FLinearColor HorizonTint = FMath::Lerp(FLinearColor(.45f,.40f,.85f), FLinearColor::White, Day);
+        Atmosphere->SetSkyLuminanceFactor(FMath::Lerp(HorizonTint, FLinearColor(.94f,.53f,1.38f), Twilight));
+    }
+    if (AActor* Sun = SunLight.Get())
+    {
+        Sun->SetActorRotation(FRotator(-Elevation, Azimuth, 0.f));
+        if (auto* SunComponent = Sun->FindComponentByClass<UDirectionalLightComponent>())
+        {
+            SunComponent->SetIntensity(Day*(26.f+Noon*25.f));
+            SunComponent->SetLightColor(FLinearColor::LerpUsingHSV(FLinearColor(1.f,.73f,.82f), FLinearColor(1.f,.981f,.946f), Noon));
+        }
+    }
+    if (AActor* MoonActor = BayMoon.Get())
+    {
+        MoonActor->SetActorRotation(FRotator(Elevation, Azimuth+180.f, 0.f));
+        if (auto* MoonComponent = MoonActor->FindComponentByClass<UDirectionalLightComponent>())
+            MoonComponent->SetIntensity((1.f-Day)*.52f);
+    }
+    if (AActor* Sky = SkyLight.Get())
+        if (auto* Ambient = Sky->FindComponentByClass<USkyLightComponent>()) Ambient->SetIntensity(2.12f - .8f*Noon);
+    if (APostProcessVolume* Volume = Cast<APostProcessVolume>(BayTone.Get()))
+    {
+        const float EV = -1.3f + 2.75f*Day + 1.64f*Noon;
+        Volume->Settings.AutoExposureMinBrightness = EV;
+        Volume->Settings.AutoExposureMaxBrightness = EV;
+    }
+    for (const auto& Weak : NightLights)
+    {
+        if (ULightComponent* Light = Weak.Get())
+            Light->SetIntensity(OriginalLightIntensities.FindRef(Weak) * Dusk * (.37f+.63f*Day));
+    }
+    for (const auto& Weak : BayLenses)
+        if (UMaterialInstanceDynamic* Lens = Weak.Get()) Lens->SetScalarParameterValue(TEXT("Burn"), Dusk*(.26f+.74f*Day));
+}
+
+void AAocietyGameMode::UpdateBayWalk(float DeltaSeconds)
+{
+    APlayerController* PC = GetWorld()->GetFirstPlayerController();
+    APawn* Player = PC ? PC->GetPawn() : nullptr;
+    if (!Player) return;
+    const FVector P = Player->GetActorLocation();
+    if (P.Z < -1070.0)
+    {
+        Player->TeleportTo(FVector(11900., 980., -735.), FRotator::ZeroRotator);
+    }
+#if !UE_BUILD_SHIPPING
+    if (bBayTimeStudy)
+    {
+        if (BayWalkTime == 0.f)
+        {
+            ACameraActor* View = GetWorld()->SpawnActor<ACameraActor>(FVector(13280,938,-706), FRotator(5,-5,0));
+            if (!View)
+            {
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            View->GetCameraComponent()->SetFieldOfView(72.f);
+            PC->bAutoManageActiveCameraTarget = false;
+            PC->SetViewTarget(View);
+        }
+        BayWalkTime += DeltaSeconds;
+        if (BayWalkTime < 4.f) return;
+        if (BayFrameNumber >= 432)
+        {
+            if (!FScreenshotRequest::IsScreenshotRequested()) FPlatformMisc::RequestExit(false);
+            return;
+        }
+        // Advance slowly close to the horizon to retain cloud and exposure transitions.
+        const float Hours[] = {5.5f,6.7f,12.f,16.7f,18.4f,21.f};
+        const int32 Frames[] = {0,72,168,264,370,431};
+        int32 Index = 0;
+        while (Index < 4 && BayFrameNumber > Frames[Index+1]) ++Index;
+        const float Alpha = float(BayFrameNumber - Frames[Index]) / (Frames[Index+1] - Frames[Index]);
+        WorldClockMinutes = FMath::Lerp(Hours[Index], Hours[Index+1], Alpha) * 60.f;
+        UpdateBayLighting(0.f);
+        const FString File = FString::Printf(TEXT("Bay_%05d.png"), BayFrameNumber++);
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("BayStudy"), File), false, false);
+        return;
+    }
+    if (!bBayWalkTest) return;
+    BayWalkTime += DeltaSeconds;
+    if (BayWalkTime < 5.f) return;
+    const double X = P.X + 165.;
+    const double Y = X < 12600. ? 1610. + 410.*FMath::Sin((X-2000.)/1580.) - .062*(X-2000.)
+        : 1124. - .28755*(X-12600.);
+    const FVector Forward = FVector(X-P.X, Y-P.Y, 0.).GetSafeNormal();
+    if (P.X < 17500.)
+    {
+        Player->AddMovementInput(Forward, 1.f, true);
+        const double Horizon = FMath::SmoothStep(7000., 13500., P.X);
+        const FRotator View(-6. + Horizon * 9., Forward.Rotation().Yaw + 6. * Horizon, 0.);
+        PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), View, DeltaSeconds, 3.f));
+    }
+    const double Stations[] = {2100., 4800., 8710., 13400., 17450.};
+    if (BayWalkFrame < 5 && P.X >= Stations[BayWalkFrame])
+    {
+        ++BayWalkFrame;
+        const FString Name = FString::Printf(TEXT("BayWalk%d.png"), BayWalkFrame);
+        if (!bCaptureBayFrames)
+        {
+            FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(), Name), false, false);
+        }
+        UE_LOG(LogTemp, Display, TEXT("BayWalk station %d at %s time %.1f"), BayWalkFrame, *P.ToString(), BayWalkTime);
+    }
+    if (bCaptureBayFrames && BayWalkFrame < 5 && BayFrameNumber < 1500)
+    {
+        const FString File = FString::Printf(TEXT("Bay_%05d.png"), BayFrameNumber++);
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("TwilightFrames"), File), false, false);
+    }
+    if ((BayWalkFrame == 5 && !FScreenshotRequest::IsScreenshotRequested()) || BayWalkTime > 70.f)
+    {
+        UE_LOG(LogTemp, Display, TEXT("BayWalk finished with %d stations at %s"), BayWalkFrame, *P.ToString());
+        FPlatformMisc::RequestExit(false);
+    }
+#endif
 }
 
 void AAocietyGameMode::InitializeWorldEnvironment()
