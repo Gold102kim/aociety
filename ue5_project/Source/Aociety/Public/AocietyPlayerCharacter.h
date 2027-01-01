@@ -8,9 +8,6 @@
 
 class UCameraComponent;
 class USpringArmComponent;
-class USkeletalMeshComponent;
-class UPoseSearchDatabase;
-class UIKRetargeter;
 class AAocietyNPCCharacter;
 class UAocietyConversationWidget;
 class UAocietyPauseMenuWidget;
@@ -37,6 +34,7 @@ private:
     void Interact();
     void ToggleInbox();
     void HandleEscape();
+    void TogglePauseMenu();
     void RunRuntimeAudit(float DeltaSeconds);
     void CaptureRuntimeAuditScreenshot(const TCHAR* FileName) const;
 
@@ -46,15 +44,6 @@ private:
     UPROPERTY(VisibleAnywhere, Category="Aociety|Camera")
     TObjectPtr<UCameraComponent> FollowCamera;
 
-    UPROPERTY(VisibleAnywhere, Category="Aociety|Animation")
-    TObjectPtr<USkeletalMeshComponent> MotionDriverMesh;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UPoseSearchDatabase> MotionDatabase;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UIKRetargeter> EcyRetargeter;
-
     UPROPERTY(Transient)
     TObjectPtr<UAocietyConversationWidget> ConversationWidget;
 
@@ -62,11 +51,6 @@ private:
     TObjectPtr<UAocietyPauseMenuWidget> PauseMenuWidget;
 
     TWeakObjectPtr<AAocietyNPCCharacter> NearbyNPC;
-    float MotionEvidenceAccumulator = 0.0f;
-    FVector PreviousLeftFootLocation = FVector::ZeroVector;
-    FVector PreviousActorLocation = FVector::ZeroVector;
-    bool bHasPreviousLeftFootLocation = false;
-    bool bHasPreviousActorLocation = false;
     bool bInitialCameraPitchApplied = false;
     bool bRuntimeAuditEnabled = false;
     bool bRuntimeAuditIdleCaptured = false;

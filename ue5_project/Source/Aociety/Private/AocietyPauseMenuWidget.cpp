@@ -1,6 +1,8 @@
 // Copyright Aociety. All rights reserved.
 
 #include "AocietyPauseMenuWidget.h"
+#include "TimerManager.h"
+#include "Engine/World.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Framework/Application/SlateApplication.h"
@@ -10,20 +12,41 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
 TSharedRef<SWidget> UAocietyPauseMenuWidget::RebuildWidget()
 {
-    return SNew(SOverlay)
-        + SOverlay::Slot()
+    TSharedRef<SWidgetSwitcher> Switcher = SNew(SWidgetSwitcher)
+        + SWidgetSwitcher::Slot()[ BuildPausePanel() ];
+    Pages = Switcher;
+#if !UE_BUILD_SHIPPING
+    // Optional direct entry for reviewing character assets in the game viewport.
+    if (FParse::Param(FCommandLine::Get(), TEXT("CharacterStudio")) && GetWorld() && GetWorld()->IsGameWorld())
+    {
+        GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+        {
+            Open(GetWorld()->GetFirstPlayerController());
+            HandleCreateCharacterClicked();
+        }));
+    }
+#endif
+    return Switcher;
+}
+
+TSharedRef<SWidget> UAocietyPauseMenuWidget::BuildPausePanel()
+{
+    return SNew(SScaleBox)
+        .Stretch(EStretch::ScaleToFit)
+        .StretchDirection(EStretchDirection::DownOnly)
         .HAlign(HAlign_Center)
         .VAlign(VAlign_Center)
         [
             SNew(SBox)
             .WidthOverride(420.0f)
-            .HeightOverride(300.0f)
+            .HeightOverride(320.0f)
             [
                 SNew(SBorder)
                 .BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
@@ -56,6 +79,19 @@ TSharedRef<SWidget> UAocietyPauseMenuWidget::RebuildWidget()
                     ]
                     + SVerticalBox::Slot()
                     .AutoHeight()
+                    .Padding(0, 0, 0, 12)
+                    [
+                        SNew(SButton)
+                        .HAlign(HAlign_Center)
+                        .OnClicked_UObject(this, &UAocietyPauseMenuWidget::HandleCreateCharacterClicked)
+                        [
+                            SNew(STextBlock)
+                            .Text(NSLOCTEXT("Aociety", "CreateCharacter", "创建角色"))
+                            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 19))
+                        ]
+                    ]
+                    + SVerticalBox::Slot()
+                    .AutoHeight()
                     [
                         SNew(SButton)
                         .HAlign(HAlign_Center)
@@ -78,10 +114,50 @@ void UAocietyPauseMenuWidget::Open(APlayerController* PlayerController)
     ApplyInputMode(true);
 }
 
+void UAocietyPauseMenuWidget::ReleaseCharacterPage()
+{
+    if (TSharedPtr<SWidgetSwitcher> Switcher = Pages.Pin();
+        Switcher && Switcher->GetActiveWidgetIndex() == 1)
+    {
+        const TSharedRef<SWidget> Page = Switcher->GetActiveWidget().ToSharedRef();
+        Switcher->SetActiveWidgetIndex(0);
+        Switcher->RemoveSlot(Page);
+    }
+}
+
 void UAocietyPauseMenuWidget::Close()
 {
+    ReleaseCharacterPage();
     SetVisibility(ESlateVisibility::Collapsed);
     ApplyInputMode(false);
+}
+
+void UAocietyPauseMenuWidget::NavigateBack()
+{
+    if (TSharedPtr<SWidgetSwitcher> Switcher = Pages.Pin();
+        Switcher && Switcher->GetActiveWidgetIndex() == 1)
+    {
+        ReleaseCharacterPage();
+        return;
+    }
+    Close();
+}
+
+FReply UAocietyPauseMenuWidget::HandleCreateCharacterClicked()
+{
+    if (TSharedPtr<SWidgetSwitcher> Switcher = Pages.Pin();
+        Switcher && Switcher->GetActiveWidgetIndex() == 0)
+    {
+        Switcher->AddSlot()[ BuildCharacterPage() ];
+        Switcher->SetActiveWidgetIndex(1);
+    }
+    return FReply::Handled();
+}
+
+FReply UAocietyPauseMenuWidget::HandleBackClicked()
+{
+    NavigateBack();
+    return FReply::Handled();
 }
 
 bool UAocietyPauseMenuWidget::IsMenuOpen() const
