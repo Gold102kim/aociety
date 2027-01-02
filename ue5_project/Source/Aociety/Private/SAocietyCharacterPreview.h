@@ -2,13 +2,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IvoryProfile.h"
 #include "Widgets/SViewport.h"
 
 class FPreviewScene;
 class FSceneViewport;
 class FUMGViewportClient;
 class USkeletalMeshComponent;
-class UMaterialInstanceDynamic;
 
 class SAocietyCharacterPreview final : public SViewport
 {
@@ -36,11 +36,13 @@ public:
     float GetZoomFraction() const;
     void SetZoomFraction(float Fraction);
     int32 GetPreset() const;
-    bool IsAlternate(int32 Index) const { return Alternate[Index]; }
+    bool IsAlternate(int32 Index) const { return Draft.Alternate[Index]; }
     FReply SelectStyle(int32 Index, bool bAlternate);
     float GetFeature(int32 Index) const;
     void SetFeature(int32 Index, float Value);
     FReply ResetFace();
+    FIvoryAppearance Draft;
+    void Restore(const FIvoryAppearance& Value) { Draft = Value; ApplyAppearance(); }
 
 private:
     void UpdateView();
@@ -52,10 +54,6 @@ private:
     TSharedPtr<FSceneViewport> Viewport;
     float Yaw = 0.f;
     float Zoom = 1.f;
-    float Features[6] = {};
-    bool Alternate[4] = {};
     // The scene owns the mesh component, which holds its material instances.
     TWeakObjectPtr<USkeletalMeshComponent> Model;
-    TWeakObjectPtr<UMaterialInstanceDynamic> Iris;
-    TWeakObjectPtr<UMaterialInstanceDynamic> Ribbon;
 };

@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/GameInstance.h"
+#include "IvoryProfile.h"
 #include "AocietyGameInstance.generated.h"
 
 UCLASS()
@@ -13,6 +14,7 @@ class AOCIETY_API UAocietyGameInstance : public UGameInstance
     GENERATED_BODY()
 
 public:
+    FIvoryProfile ResidentProfile;
     virtual void Init() override;
     virtual void Shutdown() override;
 

@@ -2,6 +2,7 @@
 
 #include "AocietyPauseMenuWidget.h"
 #include "TimerManager.h"
+#include "AocietyPlayerCharacter.h"
 #include "BayPalette.h"
 #include "AocietyGameMode.h"
 #include "Engine/World.h"
@@ -24,9 +25,8 @@ TSharedRef<SWidget> UAocietyPauseMenuWidget::RebuildWidget()
     TSharedRef<SWidgetSwitcher> Switcher = SNew(SWidgetSwitcher)
         + SWidgetSwitcher::Slot()[ BuildPausePanel() ];
     Pages = Switcher;
-#if !UE_BUILD_SHIPPING
-    // Optional direct entry for reviewing character assets in the game viewport.
-    if (FParse::Param(FCommandLine::Get(), TEXT("CharacterStudio")) && GetWorld() && GetWorld()->IsGameWorld())
+    const auto* Player = Cast<AAocietyPlayerCharacter>(GetOwningPlayerPawn());
+    if (((Player && Player->Profile().bFirstVisit) || FParse::Param(FCommandLine::Get(), TEXT("CharacterStudio"))) && GetWorld() && GetWorld()->IsGameWorld())
     {
         GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
         {
@@ -34,13 +34,13 @@ TSharedRef<SWidget> UAocietyPauseMenuWidget::RebuildWidget()
             HandleCreateCharacterClicked();
         }));
     }
-#endif
     return Switcher;
 }
 
 TSharedRef<SWidget> UAocietyPauseMenuWidget::BuildPausePanel()
 {
     TWeakObjectPtr<AAocietyGameMode> GM=GetWorld() ? GetWorld()->GetAuthGameMode<AAocietyGameMode>() : nullptr;
+    const auto* Resident = Cast<AAocietyPlayerCharacter>(GetOwningPlayerPawn());
     auto Action=[](const TCHAR* Label,FOnClicked Handler,bool Primary=false)
     {
         return SNew(SButton).ButtonStyle(BayPalette::Button(Primary)).HAlign(HAlign_Center)
@@ -71,6 +71,9 @@ TSharedRef<SWidget> UAocietyPauseMenuWidget::BuildPausePanel()
                 [ SNew(STextBlock).Text_Lambda([GM](){return FText::FromString(GM.IsValid() && GM->IsBay() ? GM->BayStatus() : FString(TEXT("小镇时光")));})
                   .Font(FCoreStyle::GetDefaultFontStyle("Regular",20)).ColorAndOpacity(FLinearColor::White) ]
                 + SVerticalBox::Slot().AutoHeight()
+                [ SNew(STextBlock).Text(FText::FromString(Resident ? Resident->Profile().Summary : FString()))
+                  .Font(FCoreStyle::GetDefaultFontStyle("Regular",15)).ColorAndOpacity(FLinearColor(.86f,.78f,1.f)).AutoWrapText(true) ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,10,0,0)
                 [ Action(TEXT("继续漫游"),FOnClicked::CreateUObject(this,&UAocietyPauseMenuWidget::HandleResumeClicked),true) ]
                 + SVerticalBox::Slot().AutoHeight().Padding(0,12)
                 [

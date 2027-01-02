@@ -1,6 +1,7 @@
 // Copyright Aociety. All rights reserved.
 
 #include "AocietyConversationWidget.h"
+#include "AocietyPlayerCharacter.h"
 
 #include "AocietyNPCCharacter.h"
 #include "EngineUtils.h"
@@ -113,7 +114,13 @@ TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
                         .FillWidth(1.0f)
                         [
                             SAssignNew(InputBox, SEditableTextBox)
-                            .HintText(FText::FromString(TEXT("输入你想对居民说的话…")))
+                            .HintText_Lambda([this]()
+                            {
+                                const auto* Resident = Cast<AAocietyPlayerCharacter>(GetOwningPlayerPawn());
+                                if (!Resident || Resident->Profile().MusicGenre.IsEmpty())
+                                    return FText::FromString(TEXT("输入你想对居民说的话…"));
+                                return FText::FromString(FString::Printf(TEXT("试试问：你也喜欢%s吗？"), *Resident->Profile().MusicGenre));
+                            })
                             .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 18))
                             .OnTextCommitted_UObject(
                                 this,
@@ -255,6 +262,7 @@ void UAocietyConversationWidget::RefreshHistory()
     const TArray<FAocietyConversationEntry> History = Client
         ? Client->GetConversationHistory(CurrentNpcId)
         : TArray<FAocietyConversationEntry>();
+    const auto* Resident = Cast<AAocietyPlayerCharacter>(GetOwningPlayerPawn());
     FString Transcript;
     for (const FAocietyConversationEntry& Entry : History)
     {
@@ -266,6 +274,11 @@ void UAocietyConversationWidget::RefreshHistory()
         const FString Time = Entry.Timestamp.Len() >= 16
             ? Entry.Timestamp.Mid(11, 5)
             : TEXT("--:--");
+        if (Resident && Resident->Profile().ReplyStyle == TEXT("简短"))
+        {
+            Transcript += FString::Printf(TEXT("%s：%s\n"), *SenderName, *Entry.Text);
+            continue;
+        }
         Transcript += FString::Printf(TEXT("%s     ·     %s\n%s\n\n"), *SenderName, *Time, *Entry.Text);
     }
     if (Transcript.IsEmpty())

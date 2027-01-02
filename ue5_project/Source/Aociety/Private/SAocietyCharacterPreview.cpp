@@ -17,10 +17,7 @@ namespace
     constexpr float BustZoom = 2.12f;
     constexpr float FaceZoom = 4.35f;
     constexpr float MaxZoom = 7.f;
-    const FName FeatureNames[] = {
-        TEXT("FaceWidth"), TEXT("ChinLength"), TEXT("EyeSize"),
-        TEXT("EyeDistance"), TEXT("NoseTip"), TEXT("MouthWidth")
-    };
+
 
     class FCharacterPreviewClient final : public FUMGViewportClient
     {
@@ -63,23 +60,6 @@ void SAocietyCharacterPreview::Construct(const FArguments& Args)
         Model->SetSkeletalMesh(Mesh);
         Model->SetAnimationMode(EAnimationMode::AnimationSingleNode);
         Model->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-        Iris = Model->CreateDynamicMaterialInstance(Model->GetMaterialIndex(TEXT("Studio_Iris")));
-        Ribbon = Model->CreateDynamicMaterialInstance(Model->GetMaterialIndex(TEXT("Studio_Ribbon")));
-
-        // The raw asset hides the interchangeable sections so its thumbnail and the
-        // skeletal mesh editor show the default silhouette. Only this instance swaps them.
-        const auto UseMaterial = [this](FName Target, FName Source)
-        {
-            const int32 Slot = Model->GetMaterialIndex(Target);
-            const int32 Pattern = Model->GetMaterialIndex(Source);
-            if (Slot != INDEX_NONE && Pattern != INDEX_NONE)
-            {
-                Model->SetMaterial(Slot, Model->GetMaterial(Pattern));
-            }
-        };
-        UseMaterial(TEXT("Studio_Bun_Tint"), TEXT("Studio_Tint"));
-        UseMaterial(TEXT("Studio_Bun_Silk"), TEXT("Studio_Silk"));
-        UseMaterial(TEXT("Studio_Petal"), TEXT("Studio_Tint"));
         Scene->AddComponent(Model.Get(), FTransform(FRotator(0, -90, 0)));
         ApplyAppearance();
     }
@@ -89,57 +69,28 @@ void SAocietyCharacterPreview::Construct(const FArguments& Args)
 void SAocietyCharacterPreview::ApplyAppearance()
 {
     if (!Model.IsValid()) return;
-    const auto ShowSection = [this](FName Name, bool bShow)
-    {
-        const int32 Slot = Model->GetMaterialIndex(Name);
-        if (Slot != INDEX_NONE) Model->ShowMaterialSection(Slot, Slot, bShow, 0);
-    };
-    ShowSection(TEXT("Studio_Pony_Silk"), !Alternate[0]);
-    ShowSection(TEXT("Studio_Pony_Tint"), !Alternate[0]);
-    ShowSection(TEXT("Studio_Bun_Silk"), Alternate[0]);
-    ShowSection(TEXT("Studio_Bun_Tint"), Alternate[0]);
-    ShowSection(TEXT("Studio_Pleated"), !Alternate[3]);
-    ShowSection(TEXT("Studio_Petal"), Alternate[3]);
-    if (Iris.IsValid())
-    {
-        Iris->SetVectorParameterValue(TEXT("Tint"), Alternate[2]
-            ? FLinearColor(0.57f, 1.18f, 2.36f) : FLinearColor::White);
-    }
-    if (Ribbon.IsValid())
-    {
-        Ribbon->SetVectorParameterValue(TEXT("Tint"), Alternate[3]
-            ? FLinearColor(1.94f, 0.72f, 0.65f) : FLinearColor::White);
-    }
-    UpdateFace();
+    Draft.Apply(Model.Get());
 }
 
 void SAocietyCharacterPreview::UpdateFace()
 {
-    static_assert(UE_ARRAY_COUNT(Features) == UE_ARRAY_COUNT(FeatureNames));
-    if (!Model.IsValid()) return;
-    Model->SetMorphTarget(TEXT("RoundFace"), Alternate[1] ? 1.f : 0.f);
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(FeatureNames); ++Index)
-    {
-        Model->SetMorphTarget(FeatureNames[Index], Features[Index]);
-    }
-    Model->RefreshBoneTransforms();
-    Model->MarkRenderDynamicDataDirty();
+    if (Model.IsValid()) Draft.ApplyFace(Model.Get());
 }
 
 float SAocietyCharacterPreview::GetFeature(int32 Index) const
 {
-    return Features[Index];
+    return Draft.Features[Index];
 }
 
 void SAocietyCharacterPreview::SetFeature(int32 Index, float Value)
 {
-    Features[Index] = FMath::Clamp(Value, -1.f, 1.f);
+    Draft.Features[Index] = FMath::Clamp(Value, -1.f, 1.f);
     UpdateFace();
 }
 
 FReply SAocietyCharacterPreview::ResetFace()
 {
-    for (float& Value : Features) Value = 0.f;
+    for (float& Value : Draft.Features) Value = 0.f;
     UpdateFace();
     return FReply::Handled();
 }
@@ -148,11 +99,11 @@ FReply SAocietyCharacterPreview::SelectStyle(int32 Index, bool bAlternate)
 {
     if (Index < 0)
     {
-        for (bool& Choice : Alternate) Choice = bAlternate;
+        for (bool& Choice : Draft.Alternate) Choice = bAlternate;
     }
     else
     {
-        Alternate[Index] = bAlternate;
+        Draft.Alternate[Index] = bAlternate;
     }
     ApplyAppearance();
     return Index == 3 || Index < 0 ? ShowFullBody() : ShowFace();
