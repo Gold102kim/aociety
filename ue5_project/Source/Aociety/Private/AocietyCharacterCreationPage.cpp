@@ -1,3 +1,4 @@
+#include "AocietyPlayerCharacter.h"
 // Copyright Aociety. All rights reserved.
 
 #include "AocietyPauseMenuWidget.h"
@@ -299,24 +300,43 @@ TSharedRef<SWidget> UAocietyPauseMenuWidget::BuildCharacterPage()
 {
     using namespace CharacterStudio;
     const TSharedRef<SAocietyCharacterPreview> Preview = SNew(SAocietyCharacterPreview);
+    TWeakObjectPtr<AAocietyPlayerCharacter> Player = Cast<AAocietyPlayerCharacter>(GetOwningPlayerPawn());
+    if (Player.IsValid()) Preview->Restore(Player->Profile().Look);
+    TSharedPtr<STextBlock> Info;
     TSharedRef<SVerticalBox> Tools = SNew(SVerticalBox)
         + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
         [ Label(LOCTEXT("Title", "创建角色"), 43, Ink) ];
 
     Tools->AddSlot().AutoHeight().Padding(0, 0, 0, 25)
-    [ Label(LOCTEXT("Help", "拖动旋转，滚轮缩放  ·  仅供预览"), 17, Muted) ];
+    [ SAssignNew(Info, STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 17)).ColorAndOpacity(Muted)
+        .Text(FText::FromString(Player.IsValid() ? Player->Profile().Summary : FString())) ];
+    const auto Commit = [Weak = TWeakObjectPtr<UAocietyPauseMenuWidget>(this), Player, Preview, Info]
+        {
+            if (!Player.IsValid() || !Player->Profile().Save(Preview->Draft))
+            {
+                Info->SetText(FText::FromString(TEXT("保存失败，请检查登录状态和磁盘空间")));
+                return FReply::Handled();
+            }
+            Player->Profile().Look.Apply(Player->GetMesh());
+            if (Weak.IsValid()) Weak->Close();
+            return FReply::Handled();
+        };
     Tools->AddSlot().AutoHeight()[ EditorTools(Preview) ];
     Tools->AddSlot().FillHeight(1)[ SNullWidget::NullWidget ];
     Tools->AddSlot().AutoHeight()
     [
-        SNew(SButton).ButtonStyle(ButtonStyle()).ButtonColorAndOpacity(Ink)
+        SNew(SHorizontalBox)
+        + SHorizontalBox::Slot().AutoWidth().Padding(0,0,10,0)
+        [ SNew(SButton).ButtonStyle(ButtonStyle()).ButtonColorAndOpacity(Paper)
+            .ContentPadding(FMargin(12,20)).OnClicked_UObject(this, &UAocietyPauseMenuWidget::HandleBackClicked)
+            [ Label(FText::FromString(TEXT("取消  P")), 18, Ink) ] ]
+        + SHorizontalBox::Slot()
+        [ SNew(SButton).ButtonStyle(ButtonStyle()).ButtonColorAndOpacity(Ink)
         .ContentPadding(FMargin(24, 20))
-        .OnClicked_UObject(this, &UAocietyPauseMenuWidget::HandleBackClicked)
+        .OnClicked_Lambda(Commit)
         [
-            SNew(SHorizontalBox)
-            + SHorizontalBox::Slot()[ Label(LOCTEXT("Back", "返回菜单"), 21, Paper) ]
-            + SHorizontalBox::Slot().AutoWidth()[ Label(FText::AsCultureInvariant(TEXT("P")), 20, Paper) ]
-        ]
+            Label(LOCTEXT("SaveIvory", "保存并进入小镇"), 21, Paper)
+        ] ]
     ];
 
     return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))

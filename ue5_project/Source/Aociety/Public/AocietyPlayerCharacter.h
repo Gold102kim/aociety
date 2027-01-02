@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "IvoryProfile.h"
 #include "AocietyPlayerCharacter.generated.h"
 
 class UCameraComponent;
@@ -18,6 +19,7 @@ class AOCIETY_API AAocietyPlayerCharacter : public ACharacter
     GENERATED_BODY()
 
 public:
+    FIvoryProfile& Profile() const;
     AAocietyPlayerCharacter();
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;

@@ -1,0 +1,19 @@
+{
+  "contractVersion": "1.0",
+  "executablePath": "D:\\UE_5.8\\Engine\\Binaries\\Win64\\UnrealEditor.exe",
+  "workingDirectory": "D:\\UE_5.8\\Engine\\Binaries\\Win64",
+  "channel": "development-editor",
+  "authExchangeUrl": "",
+  "additionalArgs": [
+    "D:/aociety/ue5_project/Aociety.uproject",
+    "/Game/Aociety/Maps/Aociety_TwilightBay",
+    "-game",
+    "-DisablePlugins=Tripo3DUEBridge",
+    "-windowed",
+    "-ResX=1600",
+    "-ResY=900",
+    "-NoSplash",
+    "-NoScreenMessages"
+  ],
+  "services": []
+}

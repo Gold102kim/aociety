@@ -1,6 +1,7 @@
 // Copyright Aociety. All rights reserved.
 
 #include "AocietyPlayerCharacter.h"
+#include "AocietyGameInstance.h"
 #include "AocietyClientSubsystem.h"
 #include "AocietyConversationWidget.h"
 #include "AocietyPauseMenuWidget.h"
@@ -95,16 +96,16 @@ AAocietyPlayerCharacter::AAocietyPlayerCharacter()
     }
 }
 
+FIvoryProfile& AAocietyPlayerCharacter::Profile() const
+{
+    return CastChecked<UAocietyGameInstance>(GetGameInstance())->ResidentProfile;
+}
+
 void AAocietyPlayerCharacter::BeginPlay()
 {
     Super::BeginPlay();
 
-    // Hide the alternate hairstyle and outfit even while their shaders stream in.
-    for (const FName SlotName : {FName(TEXT("Studio_Bun_Silk")), FName(TEXT("Studio_Bun_Tint")), FName(TEXT("Studio_Petal"))})
-    {
-        const int32 Slot = GetMesh()->GetMaterialIndex(SlotName);
-        if (Slot != INDEX_NONE) GetMesh()->ShowMaterialSection(Slot, Slot, false, 0);
-    }
+    Profile().Look.Apply(GetMesh());
 
     const bool bRuntimeAuditRequested =
         FParse::Param(FCommandLine::Get(), TEXT("AocietyRuntimeAudit"));

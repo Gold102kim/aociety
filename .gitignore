@@ -59,3 +59,11 @@ ue5_project/Content/Aociety/Characters/GeneratedMaterials/MF3_Ecy_OutlineHidden.
 ue5_project/Content/Python/import_ecy_fixed_test.py
 tools/render_ecy_*.py
 data/test_*
+
+/node_modules/
+/dist/
+/dist-electron/
+/config/*.local.json
+/userData/
+*.sqlite*
+/release/

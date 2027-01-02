@@ -1,0 +1,7 @@
+{
+  "provider": "deepseek",
+  "apiKey": "在这里填写你的 DeepSeek API Key",
+  "model": "deepseek-v4-flash",
+  "baseUrl": "https://api.deepseek.com",
+  "maxOutputTokens": 600
+}

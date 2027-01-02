@@ -1,0 +1,29 @@
+allowBuilds:
+  electron: true
+  electron-winstaller: false
+  esbuild: true
+
+# Keep transitive security updates scoped to their affected dependency families.
+overrides:
+  # concurrently 10.0.3 pins the vulnerable shell-quote release exactly.
+  "concurrently@10.0.3>shell-quote": "1.11.0"
+  # plist's 0.8.x XML parser: injection and quadratic resource-use fixes.
+  "@xmldom/xmldom@0.8": "0.8.15"
+  # Preserve all three major families required by different minimatch versions.
+  "brace-expansion@1": "1.1.21"
+  "brace-expansion@2": "2.1.7"
+  "brace-expansion@5": "5.0.12"
+  # Builder/download tooling: cached-response disclosure and parser/DoS fixes.
+  "http-cache-semantics@4": "4.3.0"
+  "js-yaml@4": "4.3.2"
+  # tar 8 requires Node 22+. This launcher builds on Node 24.
+  "tar@7": "8.0.2"
+  "cross-spawn@7": "7.1.1"
+  "semver@5": "5.7.3"
+  "semver@6": "6.3.2"
+  "semver@7": "7.8.6"
+  # Node-gyp uses undici 6; retain the normally updated undici 7 family.
+  "undici@6": "6.29.1"
+  # Patched dependencies in the wait-on development toolchain.
+  "follow-redirects@1": "1.16.2"
+  "wait-on@9.0.10>joi": "18.3.1"

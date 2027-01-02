@@ -6,6 +6,7 @@
 void UAocietyGameInstance::Init()
 {
     Super::Init();
+    ResidentProfile.Load();
 
     UE_LOG(LogTemp, Log, TEXT("[AocietyGame] Init"));
 
