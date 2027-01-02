@@ -419,6 +419,25 @@ void AAocietyGameMode::InitializeBayLighting()
             {
                 NightLights.Add(Light);
                 OriginalLightIntensities.Add(Light, Light->Intensity);
+                if (A->ActorHasTag(TEXT("Bay_Prism")) && !BaySearchlight.IsValid())
+                {
+                    auto* Beam = NewObject<USpotLightComponent>(A, TEXT("HarbourSweep"));
+                    Beam->SetMobility(EComponentMobility::Movable);
+                    Beam->SetupAttachment(Light);
+                    // The existing point light is 186 cm west of the optical axis.
+                    Beam->SetRelativeLocation(FVector(186,0,12));
+                    Beam->SetIntensityUnits(ELightUnits::Candelas);
+                    Beam->SetIntensity(0.f);
+                    Beam->SetLightColor(FLinearColor(1.f,.86f,.65f));
+                    Beam->SetInnerConeAngle(1.6f);
+                    Beam->SetOuterConeAngle(3.7f);
+                    Beam->SetAttenuationRadius(21500.f);
+                    Beam->SetSourceRadius(32.f);
+                    Beam->SetCastShadows(false);
+                    Beam->SetVisibility(false);
+                    Beam->RegisterComponent();
+                    BaySearchlight = Beam;
+                }
             }
         }
         else if (A->ActorHasTag(TEXT("Bay_BeaconLens")) || A->ActorHasTag(TEXT("Bay_PierFlame")) || A->ActorHasTag(TEXT("Bay_Avenue")) || A->ActorHasTag(TEXT("Bay_InnGlass")))
@@ -458,6 +477,21 @@ void AAocietyGameMode::UpdateBayLighting(float DeltaSeconds)
         Aurora->SetScalarParameterValue(TEXT("Curtain"), 1.f - FMath::SmoothStep(-20.f, -5.f, Elevation));
     const float Noon = FMath::SmoothStep(3.f, 45.f, Elevation);
     const float Dusk = 1.f - FMath::SmoothStep(-1.f, 13.f, Elevation);
+    if (USpotLightComponent* Beam = BaySearchlight.Get())
+    {
+        // Only the seaward sector of a full revolution is exposed.
+        BeaconSeconds = Dusk > .01f ? FMath::Fmod(BeaconSeconds + DeltaSeconds, 30.f) : 0.f;
+        const float T = BeaconSeconds - 2.f;
+        const float Fade = FMath::SmoothStep(0.f,1.1f,T) * (1.f-FMath::SmoothStep(6.9f,8.f,T));
+        const float Power = Dusk * Fade;
+        if (Power > 0.f)
+        {
+            Beam->SetWorldRotation(FRotator(-6.5f,-64.f+12.f*T,0.f));
+            Beam->SetVolumetricScatteringIntensity(1.6f+.85f*CloudWeight);
+            Beam->SetIntensity(Power*(32000.f+60000.f*Day));
+        }
+        if (Beam->IsVisible() != (Power > 0.f)) Beam->SetVisibility(Power > 0.f);
+    }
     // The afterglow extends below the horizon. Keep some violet in the shaded sky at night.
     const float Violet = 1.f - FMath::SmoothStep(1.f, 15.f, Elevation);
     const float Afterglow = 1.f - FMath::SmoothStep(2.f, 27.f, FMath::Abs(Elevation + 5.f));

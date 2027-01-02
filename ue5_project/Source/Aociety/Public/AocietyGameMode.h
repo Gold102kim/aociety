@@ -71,6 +71,8 @@ private:
     void UpdateBayLighting(float DeltaSeconds);
     TWeakObjectPtr<class USkyAtmosphereComponent> BayAtmosphere;
     TWeakObjectPtr<AActor> BayMoon;
+    TWeakObjectPtr<class USpotLightComponent> BaySearchlight;
+    float BeaconSeconds = 0.f;
     TWeakObjectPtr<AActor> BayTone;
     TArray<TWeakObjectPtr<class UMaterialInstanceDynamic>> BayLenses;
     TArray<TWeakObjectPtr<AActor>> BayDoors;
