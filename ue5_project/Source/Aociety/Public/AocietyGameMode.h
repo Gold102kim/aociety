@@ -19,7 +19,25 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
 
+    void CycleBayTime();
+    void CycleBayWeather();
+    void NextBaySong();
+    void ToggleBayMusic();
+    FString BayStatus() const;
+    bool IsBay() const { return bTwilightBay; }
+
 private:
+    UPROPERTY(Transient)
+    TObjectPtr<class UAudioComponent> BayAudio;
+    TArray<int32> SongBag;
+    int32 Song = 0;
+    bool bMusicPaused = false;
+    UFUNCTION()
+    void SongFinished();
+    int32 WeatherIndex = 0;
+    float CloudWeight = 0.f;
+    float SnowWeight = 0.f;
+    TMap<TWeakObjectPtr<AActor>, float> ClosedYaw;
     UFUNCTION()
     void HandleDialogueTrigger(AActor* TriggerActor, AActor* OtherActor);
 
@@ -55,6 +73,9 @@ private:
     TWeakObjectPtr<AActor> BayMoon;
     TWeakObjectPtr<AActor> BayTone;
     TArray<TWeakObjectPtr<class UMaterialInstanceDynamic>> BayLenses;
+    TArray<TWeakObjectPtr<AActor>> BayDoors;
+    TWeakObjectPtr<class UMaterialInstanceDynamic> Aurora;
+    bool bBayRunning = false;
     bool bWorldEnvironmentInitialized = false;
     TWeakObjectPtr<class ADirectionalLight> SunLight;
     TWeakObjectPtr<class ASkyLight> SkyLight;

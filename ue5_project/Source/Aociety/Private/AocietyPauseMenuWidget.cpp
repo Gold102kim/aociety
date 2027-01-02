@@ -2,6 +2,8 @@
 
 #include "AocietyPauseMenuWidget.h"
 #include "TimerManager.h"
+#include "BayPalette.h"
+#include "AocietyGameMode.h"
 #include "Engine/World.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -38,73 +40,57 @@ TSharedRef<SWidget> UAocietyPauseMenuWidget::RebuildWidget()
 
 TSharedRef<SWidget> UAocietyPauseMenuWidget::BuildPausePanel()
 {
-    return SNew(SScaleBox)
-        .Stretch(EStretch::ScaleToFit)
-        .StretchDirection(EStretchDirection::DownOnly)
-        .HAlign(HAlign_Center)
-        .VAlign(VAlign_Center)
+    TWeakObjectPtr<AAocietyGameMode> GM=GetWorld() ? GetWorld()->GetAuthGameMode<AAocietyGameMode>() : nullptr;
+    auto Action=[](const TCHAR* Label,FOnClicked Handler,bool Primary=false)
+    {
+        return SNew(SButton).ButtonStyle(BayPalette::Button(Primary)).HAlign(HAlign_Center)
+            .OnClicked(Handler)
+            [ SNew(STextBlock).Text(FText::FromString(Label)).Font(FCoreStyle::GetDefaultFontStyle("Regular",16))
+              .ColorAndOpacity(FLinearColor(.97f,.94f,1.f)) ];
+    };
+    auto Option=[GM,Action](const TCHAR* Label,void (AAocietyGameMode::*Fn)())
+    {
+        return Action(Label,FOnClicked::CreateLambda([GM,Fn]()
+        {
+            if (GM.IsValid()) (GM.Get()->*Fn)();
+            return FReply::Handled();
+        }));
+    };
+    return SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+    .HAlign(HAlign_Center).VAlign(VAlign_Center)
+    [
+        SNew(SBox).WidthOverride(484)
         [
-            SNew(SBox)
-            .WidthOverride(420.0f)
-            .HeightOverride(320.0f)
+            SNew(SBorder).BorderImage(BayPalette::Panel()).Padding(32)
             [
-                SNew(SBorder)
-                .BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
-                .BorderBackgroundColor(FLinearColor(0.025f, 0.035f, 0.055f, 0.97f))
-                .Padding(FMargin(34.0f))
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,6)
+                [ SNew(STextBlock).Text(FText::FromString(TEXT("A O C I E T Y     /     暮光湾")))
+                  .Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(FLinearColor(.86f,.69f,1.f)) ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,20)
+                [ SNew(STextBlock).Text_Lambda([GM](){return FText::FromString(GM.IsValid() && GM->IsBay() ? GM->BayStatus() : FString(TEXT("小镇时光")));})
+                  .Font(FCoreStyle::GetDefaultFontStyle("Regular",20)).ColorAndOpacity(FLinearColor::White) ]
+                + SVerticalBox::Slot().AutoHeight()
+                [ Action(TEXT("继续漫游"),FOnClicked::CreateUObject(this,&UAocietyPauseMenuWidget::HandleResumeClicked),true) ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,12)
                 [
-                    SNew(SVerticalBox)
-                    + SVerticalBox::Slot()
-                    .AutoHeight()
-                    .HAlign(HAlign_Center)
-                    .Padding(FMargin(0.0f, 0.0f, 0.0f, 28.0f))
-                    [
-                        SNew(STextBlock)
-                        .Text(FText::FromString(TEXT("AOCIETY")))
-                        .ColorAndOpacity(FLinearColor(0.92f, 0.96f, 1.0f, 1.0f))
-                        .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 28))
-                    ]
-                    + SVerticalBox::Slot()
-                    .AutoHeight()
-                    .Padding(FMargin(0.0f, 0.0f, 0.0f, 12.0f))
-                    [
-                        SNew(SButton)
-                        .HAlign(HAlign_Center)
-                        .OnClicked_UObject(this, &UAocietyPauseMenuWidget::HandleResumeClicked)
-                        [
-                            SNew(STextBlock)
-                            .Text(FText::FromString(TEXT("返回游戏")))
-                            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 19))
-                        ]
-                    ]
-                    + SVerticalBox::Slot()
-                    .AutoHeight()
-                    .Padding(0, 0, 0, 12)
-                    [
-                        SNew(SButton)
-                        .HAlign(HAlign_Center)
-                        .OnClicked_UObject(this, &UAocietyPauseMenuWidget::HandleCreateCharacterClicked)
-                        [
-                            SNew(STextBlock)
-                            .Text(NSLOCTEXT("Aociety", "CreateCharacter", "创建角色"))
-                            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 19))
-                        ]
-                    ]
-                    + SVerticalBox::Slot()
-                    .AutoHeight()
-                    [
-                        SNew(SButton)
-                        .HAlign(HAlign_Center)
-                        .OnClicked_UObject(this, &UAocietyPauseMenuWidget::HandleQuitClicked)
-                        [
-                            SNew(STextBlock)
-                            .Text(FText::FromString(TEXT("退出游戏")))
-                            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 19))
-                        ]
-                    ]
+                    SNew(SVerticalBox).Visibility(GM.IsValid() && GM->IsBay() ? EVisibility::Visible : EVisibility::Collapsed)
+                    + SVerticalBox::Slot().AutoHeight()
+                    [ SNew(SHorizontalBox)
+                      + SHorizontalBox::Slot().Padding(0,0,5,0)[Option(TEXT("T    切换时段"),&AAocietyGameMode::CycleBayTime)]
+                      + SHorizontalBox::Slot().Padding(5,0,0,0)[Option(TEXT("Y    切换天气"),&AAocietyGameMode::CycleBayWeather)] ]
+                    + SVerticalBox::Slot().AutoHeight().Padding(0,10,0,0)
+                    [ SNew(SHorizontalBox)
+                      + SHorizontalBox::Slot().Padding(0,0,5,0)[Option(TEXT("M    播放 / 暂停"),&AAocietyGameMode::ToggleBayMusic)]
+                      + SHorizontalBox::Slot().Padding(5,0,0,0)[Option(TEXT("N    下一首"),&AAocietyGameMode::NextBaySong)] ]
                 ]
+                + SVerticalBox::Slot().AutoHeight()
+                [ Action(TEXT("创建角色"),FOnClicked::CreateUObject(this,&UAocietyPauseMenuWidget::HandleCreateCharacterClicked)) ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,10,0,0)
+                [ Action(TEXT("退出游戏"),FOnClicked::CreateUObject(this,&UAocietyPauseMenuWidget::HandleQuitClicked)) ]
             ]
-        ];
+        ]
+    ];
 }
 
 void UAocietyPauseMenuWidget::Open(APlayerController* PlayerController)

@@ -69,6 +69,13 @@ public:
 
 private:
     void PickWanderTarget();
+    void PickBayTarget();
+    void TurnTowards(const FVector& Direction, float DeltaSeconds);
+    bool bBayResident = false;
+    bool bGreetingPlayer = false;
+    int32 RouteStep = 0;
+    int32 RouteDirection = 1;
+    float BlockedSeconds = 0.f;
     void BeginWanderPause();
     void PlayLocomotionAnimation(bool bMoving);
     void ClearDialogue();

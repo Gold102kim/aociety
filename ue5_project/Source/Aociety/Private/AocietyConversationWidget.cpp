@@ -7,6 +7,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "Styling/CoreStyle.h"
+#include "BayPalette.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
@@ -24,12 +25,11 @@ TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
         .VAlign(VAlign_Center)
         [
             SNew(SBox)
-            .WidthOverride(920.0f)
-            .HeightOverride(640.0f)
+            .WidthOverride(808.0f)
+            .HeightOverride(570.0f)
             [
                 SNew(SBorder)
-                .BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
-                .BorderBackgroundColor(FLinearColor(0.025f, 0.035f, 0.055f, 0.94f))
+                .BorderImage(BayPalette::Panel())
                 .Padding(FMargin(28.0f))
                 [
                     SNew(SVerticalBox)
@@ -42,14 +42,14 @@ TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
                         .VAlign(VAlign_Center)
                         [
                             SAssignNew(HeaderText, STextBlock)
-                            .Text(FText::FromString(TEXT("居民收件箱 · 林汐")))
-                            .ColorAndOpacity(FLinearColor(0.94f, 0.97f, 1.0f, 1.0f))
-                            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 26))
+                            .Text(FText::FromString(TEXT("居民来信    /    林汐")))
+                            .ColorAndOpacity(FLinearColor(.9f,.77f,1.f))
+                            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 21))
                         ]
                         + SHorizontalBox::Slot()
                         .AutoWidth()
                         [
-                            SNew(SButton)
+                            SNew(SButton).ButtonStyle(BayPalette::Button()).ForegroundColor(FLinearColor::White)
                             .Text(FText::FromString(TEXT("关闭")))
                             .OnClicked_UObject(this, &UAocietyConversationWidget::HandleCloseClicked)
                         ]
@@ -63,14 +63,14 @@ TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
                         .AutoWidth()
                         .Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
                         [
-                            SNew(SButton)
+                            SNew(SButton).ButtonStyle(BayPalette::Button()).ForegroundColor(FLinearColor::White)
                             .Text(FText::FromString(TEXT("林汐")))
                             .OnClicked_UObject(this, &UAocietyConversationWidget::HandleLinxiClicked)
                         ]
                         + SHorizontalBox::Slot()
                         .AutoWidth()
                         [
-                            SNew(SButton)
+                            SNew(SButton).ButtonStyle(BayPalette::Button()).ForegroundColor(FLinearColor::White)
                             .Text(FText::FromString(TEXT("小樱")))
                             .OnClicked_UObject(this, &UAocietyConversationWidget::HandleSakuraClicked)
                         ]
@@ -80,7 +80,7 @@ TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
                         .VAlign(VAlign_Center)
                         [
                             SNew(STextBlock)
-                            .Text(FText::FromString(TEXT("I 打开收件箱 · E 与附近居民交谈 · Enter 发送")))
+                            .Text(FText::FromString(TEXT("Enter  发送      Esc  收起")))
                             .ColorAndOpacity(FLinearColor(0.55f, 0.64f, 0.76f, 1.0f))
                             .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13))
                         ]
@@ -89,8 +89,7 @@ TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
                     .FillHeight(1.0f)
                     [
                         SNew(SBorder)
-                        .BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
-                        .BorderBackgroundColor(FLinearColor(0.06f, 0.08f, 0.12f, 0.90f))
+                        .BorderImage(BayPalette::Well())
                         .Padding(FMargin(20.0f))
                         [
                             SAssignNew(HistoryScroll, SScrollBox)
@@ -124,7 +123,7 @@ TSharedRef<SWidget> UAocietyConversationWidget::RebuildWidget()
                         .AutoWidth()
                         .Padding(FMargin(12.0f, 0.0f, 0.0f, 0.0f))
                         [
-                            SNew(SButton)
+                            SNew(SButton).ButtonStyle(BayPalette::Button()).ForegroundColor(FLinearColor::White)
                             .Text(FText::FromString(TEXT("发送")))
                             .OnClicked_UObject(this, &UAocietyConversationWidget::HandleSendClicked)
                         ]
@@ -241,7 +240,7 @@ void UAocietyConversationWidget::SelectResident(
     if (HeaderText.IsValid())
     {
         HeaderText->SetText(FText::FromString(
-            FString::Printf(TEXT("居民收件箱 · %s"), *CurrentDisplayName)));
+            FString::Printf(TEXT("居民来信    /    %s"), *CurrentDisplayName)));
     }
     RefreshHistory();
 }
@@ -267,13 +266,7 @@ void UAocietyConversationWidget::RefreshHistory()
         const FString Time = Entry.Timestamp.Len() >= 16
             ? Entry.Timestamp.Mid(11, 5)
             : TEXT("--:--");
-        Transcript += FString::Printf(
-            TEXT("[%s] %s\n%s\n%s · %s\n\n"),
-            *Time,
-            *SenderName,
-            *Entry.Text,
-            *Entry.Source,
-            *Entry.Model);
+        Transcript += FString::Printf(TEXT("%s     ·     %s\n%s\n\n"), *SenderName, *Time, *Entry.Text);
     }
     if (Transcript.IsEmpty())
     {

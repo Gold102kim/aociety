@@ -62,7 +62,7 @@ namespace
             Motion = FMath::FInterpTo(Motion, FMath::Clamp(Speed / 120.f, 0.f, 1.f), Dt, 13.f);
             Run = FMath::FInterpTo(Run, FMath::SmoothStep(155.f, 370.f, Speed), Dt, 10.f);
             // Match the horizontal foot velocity to movement at mid-stance.
-            const float Cadence = FMath::Clamp(0.62f + Speed * 0.0028f, 0.6f, 1.85f);
+            const float Cadence = FMath::Clamp(0.62f + Speed * 0.0028f, 0.6f, 2.34f);
             Stride = FMath::FInterpTo(Stride, Speed / (UE_TWO_PI * Cadence), Dt, 15.f);
             Phase = FMath::Fmod(Phase + UE_TWO_PI * Cadence * Dt * (1.f - Air) * Motion, UE_TWO_PI);
             Breath = FMath::Fmod(Breath + Dt * 1.9f, UE_TWO_PI);

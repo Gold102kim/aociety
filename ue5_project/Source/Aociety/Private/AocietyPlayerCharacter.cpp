@@ -146,6 +146,22 @@ void AAocietyPlayerCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 
+#if !UE_BUILD_SHIPPING
+    if (Controller && FParse::Param(FCommandLine::Get(),TEXT("BayReviewControls")))
+    {
+        const float Old=RuntimeAuditElapsed;
+        RuntimeAuditElapsed+=DeltaSeconds;
+        auto At=[&](float T){return Old<T && RuntimeAuditElapsed>=T;};
+        if (At(1.f) || At(2.5f)) ToggleInbox();
+        if (At(2.f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Inbox7.png"),true,false);
+        if (At(5.2f) || At(7.7f))
+        {
+            TogglePauseMenu();
+            CastChecked<APlayerController>(Controller)->SetPause(false);
+        }
+        if (At(6.f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Pause7.png"),true,false);
+    }
+#endif
     if (!bInitialCameraPitchApplied && Controller)
     {
         FRotator ViewRotation = Controller->GetControlRotation();

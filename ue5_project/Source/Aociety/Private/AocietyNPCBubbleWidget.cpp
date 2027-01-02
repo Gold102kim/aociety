@@ -3,6 +3,8 @@
 #include "AocietyNPCBubbleWidget.h"
 
 #include "Styling/CoreStyle.h"
+#include "BayPalette.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -13,7 +15,8 @@ TSharedRef<SWidget> UAocietyNPCBubbleWidget::RebuildWidget()
         .WidthOverride(512.0f)
         .HeightOverride(210.0f)
         [
-            SNew(SVerticalBox)
+            SNew(SBorder).BorderImage(BayPalette::Panel()).Padding(FMargin(21,14))
+            [ SNew(SVerticalBox)
             + SVerticalBox::Slot()
             .AutoHeight()
             [
@@ -24,9 +27,9 @@ TSharedRef<SWidget> UAocietyNPCBubbleWidget::RebuildWidget()
                 [
                     SAssignNew(NameText, STextBlock)
                     .Text(FText::FromString(DisplayName))
-                    .ColorAndOpacity(FLinearColor(1.0f, 0.96f, 0.88f, 1.0f))
+                    .ColorAndOpacity(FLinearColor(.89f,.73f,1.f))
                     .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22))
-                    .ShadowOffset(FVector2D(2.0f, 2.0f))
+                    .ShadowOffset(FVector2D(0,1))
                     .ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.95f))
                 ]
                 + SHorizontalBox::Slot()
@@ -53,20 +56,21 @@ TSharedRef<SWidget> UAocietyNPCBubbleWidget::RebuildWidget()
                 .AutoWrapText(true)
                 .WrapTextAt(500.0f)
                 .Justification(ETextJustify::Center)
-                .ShadowOffset(FVector2D(2.0f, 2.0f))
+                .ShadowOffset(FVector2D(0,1))
                 .ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
             ]
             + SVerticalBox::Slot()
             .AutoHeight()
             .HAlign(HAlign_Center)
             [
-                SAssignNew(MetadataText, STextBlock)
+                SAssignNew(MetadataText, STextBlock).Visibility(EVisibility::Collapsed)
                 .Text(FText::FromString(FString::Printf(
                     TEXT("source=%s  ·  model=%s"), *Source, *Model)))
                 .ColorAndOpacity(FLinearColor(0.86f, 0.88f, 0.92f, 1.0f))
                 .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13))
                 .ShadowOffset(FVector2D(1.5f, 1.5f))
                 .ShadowColorAndOpacity(FLinearColor::Black)
+            ]
             ]
         ];
 }
